@@ -12,16 +12,21 @@ blueprint:
     Create one automation: Settings > Automations & scenes > Create automation >
     Use a blueprint. Configure up to six rooms in the Room 1..6 sections below
     (leave unused room areas empty). Each room's area, icon, optional external
-    temperature sensor, and heating/cooling max offsets are configured together.
+    temperature sensor, optional radiator valves and air conditioning entities,
+    and heating/cooling max offsets are configured together.
 
 
     Room list. The automation sends the list to the thermostat every minute, at
     Home Assistant start, when the thermostat connects, when it opens the Rooms
     page, and two seconds after each request. Each area is grouped
     automatically. Climate entities with a cool mode are air conditioning
-    units. All other climate entities are radiator valves. The central heating
-    thermostat and any entity carrying the exclusion label are ignored. Moving
-    a unit to another area, or labelling it, takes effect at the next update.
+    units. All other climate entities are radiator valves. Leave a room's
+    Radiator valves or Air conditioning selectors empty to auto-select from the
+    area; the automation asks Abstract Thermostats to fill and save those
+    selectors so they appear in the UI. Edit a filled list to override. Clear
+    a list and save to re-discover. The central heating thermostat and any
+    entity carrying the exclusion label are ignored. Moving a unit to another
+    area, or labelling it, takes effect at the next update.
 
 
     External sensor offset. When a room has an external temperature sensor
@@ -88,9 +93,11 @@ blueprint:
     esphome.<node>_set_weather and esphome.<node>_set_controller, where <node>
     is the device's Node name sensor. It listens for esphome.thermostat_room_set
     and esphome.thermostat_rooms_request and acts only when the event's node
-    matches the selected device. The ESPHome device must be allowed to perform
-    Home Assistant actions. Flash the firmware that publishes Node name and
-    the project howels.thermostat before selecting the device.
+    matches the selected device. Abstract Thermostats room climates mirror the
+    central heating HVAC mode that the ESPHome dial writes (off, heat, cool,
+    heat_cool). The ESPHome device must be allowed to perform Home Assistant
+    actions. Flash the firmware that publishes Node name and the project
+    howels.thermostat before selecting the device.
   domain: automation
   input:
     thermostat_device:
@@ -145,6 +152,33 @@ blueprint:
               filter:
                 - domain: sensor
                   device_class: temperature
+        room_1_trvs:
+          name: Radiator valves
+          description: >-
+            Leave empty to auto-select climate entities without a cool mode in
+            the area. Abstract Thermostats fills and saves that list on the next
+            run so it appears here; edit afterwards to override. Clear the list
+            and save to re-discover. Climate entities with cool mode are treated
+            as air conditioning unless listed here.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: climate
+        room_1_acs:
+          name: Air conditioning
+          description: >-
+            Leave empty to auto-select climate entities with a cool mode in the
+            area. Abstract Thermostats fills and saves that list on the next run
+            so it appears here; edit afterwards to override. Clear the list and
+            save to re-discover.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: climate
         room_1_heat_max_offset:
           name: Heating max offset
           description: Maximum gap (unit - external) allowed when boosting heating. 0 disables offset.
@@ -207,6 +241,33 @@ blueprint:
               filter:
                 - domain: sensor
                   device_class: temperature
+        room_2_trvs:
+          name: Radiator valves
+          description: >-
+            Leave empty to auto-select climate entities without a cool mode in
+            the area. Abstract Thermostats fills and saves that list on the next
+            run so it appears here; edit afterwards to override. Clear the list
+            and save to re-discover. Climate entities with cool mode are treated
+            as air conditioning unless listed here.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: climate
+        room_2_acs:
+          name: Air conditioning
+          description: >-
+            Leave empty to auto-select climate entities with a cool mode in the
+            area. Abstract Thermostats fills and saves that list on the next run
+            so it appears here; edit afterwards to override. Clear the list and
+            save to re-discover.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: climate
         room_2_heat_max_offset:
           name: Heating max offset
           default: 3.0
@@ -267,6 +328,33 @@ blueprint:
               filter:
                 - domain: sensor
                   device_class: temperature
+        room_3_trvs:
+          name: Radiator valves
+          description: >-
+            Leave empty to auto-select climate entities without a cool mode in
+            the area. Abstract Thermostats fills and saves that list on the next
+            run so it appears here; edit afterwards to override. Clear the list
+            and save to re-discover. Climate entities with cool mode are treated
+            as air conditioning unless listed here.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: climate
+        room_3_acs:
+          name: Air conditioning
+          description: >-
+            Leave empty to auto-select climate entities with a cool mode in the
+            area. Abstract Thermostats fills and saves that list on the next run
+            so it appears here; edit afterwards to override. Clear the list and
+            save to re-discover.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: climate
         room_3_heat_max_offset:
           name: Heating max offset
           default: 3.0
@@ -327,6 +415,33 @@ blueprint:
               filter:
                 - domain: sensor
                   device_class: temperature
+        room_4_trvs:
+          name: Radiator valves
+          description: >-
+            Leave empty to auto-select climate entities without a cool mode in
+            the area. Abstract Thermostats fills and saves that list on the next
+            run so it appears here; edit afterwards to override. Clear the list
+            and save to re-discover. Climate entities with cool mode are treated
+            as air conditioning unless listed here.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: climate
+        room_4_acs:
+          name: Air conditioning
+          description: >-
+            Leave empty to auto-select climate entities with a cool mode in the
+            area. Abstract Thermostats fills and saves that list on the next run
+            so it appears here; edit afterwards to override. Clear the list and
+            save to re-discover.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: climate
         room_4_heat_max_offset:
           name: Heating max offset
           default: 3.0
@@ -387,6 +502,33 @@ blueprint:
               filter:
                 - domain: sensor
                   device_class: temperature
+        room_5_trvs:
+          name: Radiator valves
+          description: >-
+            Leave empty to auto-select climate entities without a cool mode in
+            the area. Abstract Thermostats fills and saves that list on the next
+            run so it appears here; edit afterwards to override. Clear the list
+            and save to re-discover. Climate entities with cool mode are treated
+            as air conditioning unless listed here.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: climate
+        room_5_acs:
+          name: Air conditioning
+          description: >-
+            Leave empty to auto-select climate entities with a cool mode in the
+            area. Abstract Thermostats fills and saves that list on the next run
+            so it appears here; edit afterwards to override. Clear the list and
+            save to re-discover.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: climate
         room_5_heat_max_offset:
           name: Heating max offset
           default: 3.0
@@ -447,6 +589,33 @@ blueprint:
               filter:
                 - domain: sensor
                   device_class: temperature
+        room_6_trvs:
+          name: Radiator valves
+          description: >-
+            Leave empty to auto-select climate entities without a cool mode in
+            the area. Abstract Thermostats fills and saves that list on the next
+            run so it appears here; edit afterwards to override. Clear the list
+            and save to re-discover. Climate entities with cool mode are treated
+            as air conditioning unless listed here.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: climate
+        room_6_acs:
+          name: Air conditioning
+          description: >-
+            Leave empty to auto-select climate entities with a cool mode in the
+            area. Abstract Thermostats fills and saves that list on the next run
+            so it appears here; edit afterwards to override. Clear the list and
+            save to re-discover.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: climate
         room_6_heat_max_offset:
           name: Heating max offset
           default: 3.0
@@ -609,31 +778,43 @@ variables:
     - area: !input room_1_area
       icon: !input room_1_icon
       sensor: !input room_1_temp_sensor
+      trvs: !input room_1_trvs
+      acs: !input room_1_acs
       heat_max: !input room_1_heat_max_offset
       cool_max: !input room_1_cool_max_offset
     - area: !input room_2_area
       icon: !input room_2_icon
       sensor: !input room_2_temp_sensor
+      trvs: !input room_2_trvs
+      acs: !input room_2_acs
       heat_max: !input room_2_heat_max_offset
       cool_max: !input room_2_cool_max_offset
     - area: !input room_3_area
       icon: !input room_3_icon
       sensor: !input room_3_temp_sensor
+      trvs: !input room_3_trvs
+      acs: !input room_3_acs
       heat_max: !input room_3_heat_max_offset
       cool_max: !input room_3_cool_max_offset
     - area: !input room_4_area
       icon: !input room_4_icon
       sensor: !input room_4_temp_sensor
+      trvs: !input room_4_trvs
+      acs: !input room_4_acs
       heat_max: !input room_4_heat_max_offset
       cool_max: !input room_4_cool_max_offset
     - area: !input room_5_area
       icon: !input room_5_icon
       sensor: !input room_5_temp_sensor
+      trvs: !input room_5_trvs
+      acs: !input room_5_acs
       heat_max: !input room_5_heat_max_offset
       cool_max: !input room_5_cool_max_offset
     - area: !input room_6_area
       icon: !input room_6_icon
       sensor: !input room_6_temp_sensor
+      trvs: !input room_6_trvs
+      acs: !input room_6_acs
       heat_max: !input room_6_heat_max_offset
       cool_max: !input room_6_cool_max_offset
   room_slots: >-
@@ -686,6 +867,12 @@ conditions:
       {{ node_name != '' and (trigger.platform != 'event' or trigger.event.data.node == node_name) }}
 
 actions:
+  # Persist empty radiator/AC selectors from area membership (no-op when filled).
+  - action: abstract_thermostats.populate_room_selectors
+    continue_on_error: true
+    data:
+      automation_entity_id: "{{ this.entity_id }}"
+
   # Branch 1: A temperature request from the thermostat dial.
   - if:
       - condition: trigger
@@ -724,12 +911,17 @@ actions:
           members: >-
             {% set excluded = label_entities(exclude_label) if exclude_label else [] %}
             {% set inroom = area_entities(room) | reject('in', excluded) | list %}
-            {% set r = namespace(trv=[], ac=[], sens=[], at=[], tt=[]) %}
+            {% set raw_trv = room_slot.trvs if room_slot.trvs is defined else [] %}
+            {% set raw_ac = room_slot.acs if room_slot.acs is defined else [] %}
+            {% set ov_trv = (raw_trv if raw_trv is iterable and raw_trv is not string else ([raw_trv] if raw_trv else [])) | reject('eq', '') | reject('eq', central) | list %}
+            {% set ov_ac = (raw_ac if raw_ac is iterable and raw_ac is not string else ([raw_ac] if raw_ac else [])) | reject('eq', '') | reject('eq', central) | list %}
+            {% set r = namespace(trv=(ov_trv if ov_trv else []), ac=(ov_ac if ov_ac else []), sens=[], at=[], tt=[]) %}
             {% for e in inroom | select('match', '^climate[.]') | reject('eq', central) %}
-              {% if 'cool' in (state_attr(e, 'hvac_modes') or []) %}
-                {% set r.ac = r.ac + [e] %}
+              {% if e in r.trv or e in r.ac %}
+              {% elif 'cool' in (state_attr(e, 'hvac_modes') or []) %}
+                {% if not ov_ac %}{% set r.ac = r.ac + [e] %}{% endif %}
               {% else %}
-                {% set r.trv = r.trv + [e] %}
+                {% if not ov_trv %}{% set r.trv = r.trv + [e] %}{% endif %}
               {% endif %}
             {% endfor %}
             {% if ext_sensor != '' and is_number(states(ext_sensor)) %}
@@ -890,12 +1082,17 @@ actions:
               {% set req_c = [[req, 4.0] | max, 35.0] | min %}
               {% set ext_sensor = slot.sensor or '' %}
               {% set inroom = area_entities(area) | reject('in', excluded) | list %}
-              {% set r = namespace(trv=[], ac=[], sens=[]) %}
+              {% set raw_trv = slot.trvs if slot.trvs is defined else [] %}
+              {% set raw_ac = slot.acs if slot.acs is defined else [] %}
+              {% set ov_trv = (raw_trv if raw_trv is iterable and raw_trv is not string else ([raw_trv] if raw_trv else [])) | reject('eq', '') | reject('eq', central) | list %}
+              {% set ov_ac = (raw_ac if raw_ac is iterable and raw_ac is not string else ([raw_ac] if raw_ac else [])) | reject('eq', '') | reject('eq', central) | list %}
+              {% set r = namespace(trv=(ov_trv if ov_trv else []), ac=(ov_ac if ov_ac else []), sens=[]) %}
               {% for e in inroom | select('match', '^climate[.]') | reject('eq', central) %}
-                {% if 'cool' in (state_attr(e, 'hvac_modes') or []) %}
-                  {% set r.ac = r.ac + [e] %}
+                {% if e in r.trv or e in r.ac %}
+                {% elif 'cool' in (state_attr(e, 'hvac_modes') or []) %}
+                  {% if not ov_ac %}{% set r.ac = r.ac + [e] %}{% endif %}
                 {% else %}
-                  {% set r.trv = r.trv + [e] %}
+                  {% if not ov_trv %}{% set r.trv = r.trv + [e] %}{% endif %}
                 {% endif %}
               {% endfor %}
               {% if ext_sensor != '' and is_number(states(ext_sensor)) %}
@@ -1000,12 +1197,17 @@ actions:
           {% set area = slot.area %}
           {% set ext_sensor = slot.sensor or '' %}
           {% set inroom = area_entities(area) | reject('in', excluded) | list %}
-          {% set r = namespace(trv=[], ac=[], sens=[]) %}
+          {% set raw_trv = slot.trvs if slot.trvs is defined else [] %}
+          {% set raw_ac = slot.acs if slot.acs is defined else [] %}
+          {% set ov_trv = (raw_trv if raw_trv is iterable and raw_trv is not string else ([raw_trv] if raw_trv else [])) | reject('eq', '') | reject('eq', central) | list %}
+          {% set ov_ac = (raw_ac if raw_ac is iterable and raw_ac is not string else ([raw_ac] if raw_ac else [])) | reject('eq', '') | reject('eq', central) | list %}
+          {% set r = namespace(trv=(ov_trv if ov_trv else []), ac=(ov_ac if ov_ac else []), sens=[]) %}
           {% for e in inroom | select('match', '^climate[.]') | reject('eq', central) %}
-            {% if 'cool' in (state_attr(e, 'hvac_modes') or []) %}
-              {% set r.ac = r.ac + [e] %}
+            {% if e in r.trv or e in r.ac %}
+            {% elif 'cool' in (state_attr(e, 'hvac_modes') or []) %}
+              {% if not ov_ac %}{% set r.ac = r.ac + [e] %}{% endif %}
             {% else %}
-              {% set r.trv = r.trv + [e] %}
+              {% if not ov_trv %}{% set r.trv = r.trv + [e] %}{% endif %}
             {% endif %}
           {% endfor %}
           {% if ext_sensor != '' and is_number(states(ext_sensor)) %}
@@ -1080,13 +1282,20 @@ actions:
           {% set icon = slot.icon or '' %}
           {% set ext_sensor = slot.sensor or '' %}
           {% set members = area_entities(area) | reject('in', excluded) | list %}
-          {% set r = namespace(trv=[], ac=[], sens=[], at=[], tt=[], ttar=[], atar=[], acts=[], off=0) %}
+          {% set raw_trv = slot.trvs if slot.trvs is defined else [] %}
+          {% set raw_ac = slot.acs if slot.acs is defined else [] %}
+          {% set ov_trv = (raw_trv if raw_trv is iterable and raw_trv is not string else ([raw_trv] if raw_trv else [])) | reject('eq', '') | reject('eq', central) | list %}
+          {% set ov_ac = (raw_ac if raw_ac is iterable and raw_ac is not string else ([raw_ac] if raw_ac else [])) | reject('eq', '') | reject('eq', central) | list %}
+          {% set r = namespace(trv=(ov_trv if ov_trv else []), ac=(ov_ac if ov_ac else []), sens=[], at=[], tt=[], ttar=[], atar=[], acts=[], off=0) %}
           {% for e in members | select('match', '^climate[.]') | reject('eq', central) %}
-            {% if 'cool' in (state_attr(e, 'hvac_modes') or []) %}
-              {% set r.ac = r.ac + [e] %}
+            {% if e in r.trv or e in r.ac %}
+            {% elif 'cool' in (state_attr(e, 'hvac_modes') or []) %}
+              {% if not ov_ac %}{% set r.ac = r.ac + [e] %}{% endif %}
             {% else %}
-              {% set r.trv = r.trv + [e] %}
+              {% if not ov_trv %}{% set r.trv = r.trv + [e] %}{% endif %}
             {% endif %}
+          {% endfor %}
+          {% for e in r.trv + r.ac %}
             {% set r.acts = r.acts + [state_attr(e, 'hvac_action')] %}
             {% if states(e) == 'off' %}{% set r.off = r.off + 1 %}{% endif %}
           {% endfor %}

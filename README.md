@@ -34,7 +34,7 @@ ESPHome LVGL firmware and a single Home Assistant automation blueprint for a WT3
 2. Reload automations (Settings > Automations & scenes > three-dot menu > Reload automations).
 3. Create one automation from **Thermostat rooms controller** for each thermostat:
    - Select that thermostat under **Thermostat**. The device appears after the firmware that publishes project `howels.thermostat` and the Node name sensor has been flashed.
-   - Configure up to six rooms in **Room 1** through **Room 6** (area, icon, optional external temperature sensor, and heating/cooling max offsets). Leave unused room areas empty.
+   - Configure up to six rooms in **Room 1** through **Room 6** (area, icon, optional external temperature sensor, optional radiator valves and air conditioning entities, and heating/cooling max offsets). Leave unused room areas empty. Leave the valve and AC selectors empty to auto-select from the area; with [Abstract Thermostats](https://github.com/howels/ha-abstract-thermostats) installed, those selectors are filled and saved on the next run so you can edit them as overrides.
    - Select the **Central heating thermostat** and an optional **Exclusion label**. Room targets are taken from the `Room targets` text entity on the selected device.
    - Configure valve capping, central target raising, and AC assist options.
    - Select your **Weather entity** and optional outdoor temperature, humidity, and feels-like sensor overrides.
@@ -61,6 +61,8 @@ A change to the blueprint inputs, the `node` field on the thermostat events, or 
 `v1.0.1` keeps sending the room list when a climate device does not respond. Re-import the blueprint from that tag. The firmware change is the version string only.
 
 `v1.1.0` adds the runaway guard, off by default. The new inputs **Runaway guard** and **Runaway guard tolerance** are optional, so existing automations keep working and the guard stays off until it is turned on. When on, each run switches off an air conditioner that is heating or cooling past the room target by more than the tolerance, and a radiator valve that is still heating past it. The guard covers units switched on outside the automation and units restored after a Home Assistant restart. The release workflow uses `actions/checkout@v7`. The firmware change is the version string only. Re-import the blueprint from `main` or from `v1.1.0`.
+
+`v1.2.0` adds optional **Radiator valves** and **Air conditioning** selectors on each room. Leave them empty to auto-select from the area. With Abstract Thermostats installed, empty selectors are filled from the area and saved so they appear in the automation UI; edit a filled list to override, or clear it and save to re-discover. Existing automations keep working. The firmware change is the version string only. Re-import the blueprint from `main` or from `v1.2.0`.
 
 From the repository root, after the version commit is on `main`:
 
