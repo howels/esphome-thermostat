@@ -1,12 +1,16 @@
 blueprint:
   name: Thermostat rooms controller
   source_url: https://github.com/howels/esphome-thermostat/blob/main/blueprints/thermostat_rooms.yaml
+  # When abstract_thermostats_owns_dial is true, room targets, dial apply,
+  # set_rooms and set_controller are owned by the Abstract Thermostats
+  # integration. This automation still supplies weather and may populate
+  # empty TRV/AC selectors.
   description: >-
-    Single blueprint for the WT32S3-21S rotary thermostat. It sends the room
-    list and outdoor weather to the thermostat, coordinates central heating,
-    radiator valves and air conditioning when a room temperature is requested on
-    the dial, and compensates for the gap between each unit's internal sensor
-    and an external room temperature sensor.
+    Companion automation for the WT32S3-21S rotary thermostat. Prefer Abstract
+    Thermostats for rooms, targets and schedules: enable Abstract Thermostats
+    owns dial below after the integration is configured. While that flag is
+    off, this automation still pushes set_rooms and applies dial setpoints.
+    Weather always remains here until a later cutover.
 
 
     Create one automation: Settings > Automations & scenes > Create automation >
@@ -717,6 +721,16 @@ blueprint:
           max: 5
           step: 0.1
           unit_of_measurement: "°C"
+    abstract_thermostats_owns_dial:
+      name: Abstract Thermostats owns dial
+      description: >-
+        When on, room targets, dial apply, set_rooms and set_controller are
+        handled by the Abstract Thermostats integration. Leave off until that
+        integration is installed and the config entry owns this thermostat.
+        Weather is still pushed by this automation.
+      default: false
+      selector:
+        boolean: {}
     weather_entity:
       name: Weather entity
       description: >-
@@ -849,6 +863,7 @@ variables:
   outdoor_temperature: !input outdoor_temperature
   outdoor_humidity: !input outdoor_humidity
   feels_like: !input feels_like
+  owns_dial: !input abstract_thermostats_owns_dial
   # Stored requested room targets ("area=19.0;area2=21.5") from the thermostat's text entity.
   stored_targets: >-
     {% set ns = namespace(m={}) %}
@@ -874,7 +889,10 @@ actions:
       automation_entity_id: "{{ this.entity_id }}"
 
   # Branch 1: A temperature request from the thermostat dial.
+  # Skipped when Abstract Thermostats owns dial (integration coordinator).
   - if:
+      - condition: template
+        value_template: "{{ not owns_dial }}"
       - condition: trigger
         id: set
       - condition: template
@@ -1068,6 +1086,8 @@ actions:
 
     # Branch 2: Periodic external-sensor offset tracking for rooms with stored targets.
     else:
+      - condition: template
+        value_template: "{{ not owns_dial }}"
       - variables:
           central_target: "{{ state_attr(central, 'temperature') | float(0) }}"
           trv_cap: "{{ central_target if limit_trvs else 35 }}"
@@ -1189,6 +1209,9 @@ actions:
   # the setpoint, including a unit switched on outside this run.
   - variables:
       shutdowns: >-
+        {% if owns_dial %}
+          {{ [] }}
+        {% else %}
         {% set excluded = label_entities(exclude_label) if exclude_label else [] %}
         {% set ns = namespace(ids=[]) %}
         {% set tol = [runaway_guard_tolerance | float(0), 0] | max | round(2) %}
@@ -1256,6 +1279,7 @@ actions:
         {% endfor %}
         {% endif %}
         {{ ns.ids }}
+        {% endif %}
   - repeat:
       for_each: "{{ shutdowns }}"
       sequence:
@@ -1266,86 +1290,105 @@ actions:
           data:
             hvac_mode: "off"
 
-  # Room list: "v1;" then one record per room, area_id|name|temperature|target|action|icon.
-  - variables:
-      effective_targets: >-
-        {% if trigger.id == 'set' and trigger.event.data.room in rooms_in %}
-          {{ dict(stored_targets, **{trigger.event.data.room: trigger.event.data.temperature | float}) }}
-        {% else %}
-          {{ stored_targets }}
-        {% endif %}
-      payload: >-
-        {% set excluded = label_entities(exclude_label) if exclude_label else [] %}
-        {% set ns = namespace(out=[]) %}
-        {% for slot in room_slots %}
-          {% set area = slot.area %}
-          {% set icon = slot.icon or '' %}
-          {% set ext_sensor = slot.sensor or '' %}
-          {% set members = area_entities(area) | reject('in', excluded) | list %}
-          {% set raw_trv = slot.trvs if slot.trvs is defined else [] %}
-          {% set raw_ac = slot.acs if slot.acs is defined else [] %}
-          {% set ov_trv = (raw_trv if raw_trv is iterable and raw_trv is not string else ([raw_trv] if raw_trv else [])) | reject('eq', '') | reject('eq', central) | list %}
-          {% set ov_ac = (raw_ac if raw_ac is iterable and raw_ac is not string else ([raw_ac] if raw_ac else [])) | reject('eq', '') | reject('eq', central) | list %}
-          {% set r = namespace(trv=(ov_trv if ov_trv else []), ac=(ov_ac if ov_ac else []), sens=[], at=[], tt=[], ttar=[], atar=[], acts=[], off=0) %}
-          {% for e in members | select('match', '^climate[.]') | reject('eq', central) %}
-            {% if e in r.trv or e in r.ac %}
-            {% elif 'cool' in (state_attr(e, 'hvac_modes') or []) %}
-              {% if not ov_ac %}{% set r.ac = r.ac + [e] %}{% endif %}
-            {% else %}
-              {% if not ov_trv %}{% set r.trv = r.trv + [e] %}{% endif %}
-            {% endif %}
-          {% endfor %}
-          {% for e in r.trv + r.ac %}
-            {% set r.acts = r.acts + [state_attr(e, 'hvac_action')] %}
-            {% if states(e) == 'off' %}{% set r.off = r.off + 1 %}{% endif %}
-          {% endfor %}
-          {% if ext_sensor != '' and is_number(states(ext_sensor)) %}
-            {% set r.sens = [states(ext_sensor) | float] %}
+  # Room list: "v1;" then one record per room,
+  # area_id|name|temperature|target|action|icon|schedule.
+  # Skipped when Abstract Thermostats owns dial.
+  - if:
+      - condition: template
+        value_template: "{{ not owns_dial }}"
+    then:
+    - variables:
+        effective_targets: >-
+          {% if trigger.id == 'set' and trigger.event.data.room in rooms_in %}
+            {{ dict(stored_targets, **{trigger.event.data.room: trigger.event.data.temperature | float}) }}
           {% else %}
-            {% for e in members | select('match', '^sensor[.]') if not (e | regex_search('device|outdoor|battery|cpu|mcu|raspberry|extruder|aggregate')) and is_state_attr(e, 'device_class', 'temperature') and is_number(states(e)) %}
-              {% set r.sens = r.sens + [states(e) | float] %}
+            {{ stored_targets }}
+          {% endif %}
+        payload: >-
+          {% set excluded = label_entities(exclude_label) if exclude_label else [] %}
+          {% set ns = namespace(out=[]) %}
+          {% for slot in room_slots %}
+            {% set area = slot.area %}
+            {% set icon = slot.icon or '' %}
+            {% set ext_sensor = slot.sensor or '' %}
+            {% set members = area_entities(area) | reject('in', excluded) | list %}
+            {% set raw_trv = slot.trvs if slot.trvs is defined else [] %}
+            {% set raw_ac = slot.acs if slot.acs is defined else [] %}
+            {% set ov_trv = (raw_trv if raw_trv is iterable and raw_trv is not string else ([raw_trv] if raw_trv else [])) | reject('eq', '') | reject('eq', central) | list %}
+            {% set ov_ac = (raw_ac if raw_ac is iterable and raw_ac is not string else ([raw_ac] if raw_ac else [])) | reject('eq', '') | reject('eq', central) | list %}
+            {% set r = namespace(trv=(ov_trv if ov_trv else []), ac=(ov_ac if ov_ac else []), sens=[], at=[], tt=[], ttar=[], atar=[], acts=[], off=0) %}
+            {% for e in members | select('match', '^climate[.]') | reject('eq', central) %}
+              {% if e in r.trv or e in r.ac %}
+              {% elif 'cool' in (state_attr(e, 'hvac_modes') or []) %}
+                {% if not ov_ac %}{% set r.ac = r.ac + [e] %}{% endif %}
+              {% else %}
+                {% if not ov_trv %}{% set r.trv = r.trv + [e] %}{% endif %}
+              {% endif %}
             {% endfor %}
-          {% endif %}
-          {% for e in r.ac %}
-            {% set c = state_attr(e, 'current_temperature') %}
-            {% if is_number(c) %}{% set r.at = r.at + [c | float] %}{% endif %}
-            {% set c = state_attr(e, 'temperature') %}
-            {% if states(e) not in ['off', 'unavailable', 'unknown'] and is_number(c) %}{% set r.atar = r.atar + [c | float] %}{% endif %}
+            {% for e in r.trv + r.ac %}
+              {% set r.acts = r.acts + [state_attr(e, 'hvac_action')] %}
+              {% if states(e) == 'off' %}{% set r.off = r.off + 1 %}{% endif %}
+            {% endfor %}
+            {% if ext_sensor != '' and is_number(states(ext_sensor)) %}
+              {% set r.sens = [states(ext_sensor) | float] %}
+            {% else %}
+              {% for e in members | select('match', '^sensor[.]') if not (e | regex_search('device|outdoor|battery|cpu|mcu|raspberry|extruder|aggregate')) and is_state_attr(e, 'device_class', 'temperature') and is_number(states(e)) %}
+                {% set r.sens = r.sens + [states(e) | float] %}
+              {% endfor %}
+            {% endif %}
+            {% for e in r.ac %}
+              {% set c = state_attr(e, 'current_temperature') %}
+              {% if is_number(c) %}{% set r.at = r.at + [c | float] %}{% endif %}
+              {% set c = state_attr(e, 'temperature') %}
+              {% if states(e) not in ['off', 'unavailable', 'unknown'] and is_number(c) %}{% set r.atar = r.atar + [c | float] %}{% endif %}
+            {% endfor %}
+            {% for e in r.trv %}
+              {% set c = state_attr(e, 'current_temperature') %}
+              {% if is_number(c) %}{% set r.tt = r.tt + [c | float] %}{% endif %}
+              {% set c = state_attr(e, 'temperature') %}
+              {% if states(e) not in ['off', 'unavailable', 'unknown'] and is_number(c) %}{% set r.ttar = r.ttar + [c | float] %}{% endif %}
+            {% endfor %}
+            {% set sp = (r.sens or r.at or r.tt) | sort %}
+            {% set n = sp | length %}
+            {% set temp = ((sp[n // 2] if n % 2 else (sp[n // 2 - 1] + sp[n // 2]) / 2) | round(1)) if n else '' %}
+            {% set tv = r.ttar or r.atar %}
+            {% if area in effective_targets %}
+              {% set target = effective_targets[area] | float | round(1) %}
+            {% elif tv %}
+              {% set target = (tv | sum / tv | length) | round(1) %}
+            {% else %}
+              {% set target = '' %}
+            {% endif %}
+            {% set units = r.trv | length + r.ac | length %}
+            {% if 'heating' in r.acts %}{% set action = 'heating' %}
+            {% elif 'cooling' in r.acts %}{% set action = 'cooling' %}
+            {% elif units and r.off == units %}{% set action = 'off' %}
+            {% else %}{% set action = 'idle' %}{% endif %}
+            {% set name = (area_name(area) | replace('|', ' ') | replace(';', ' '))[:40] %}
+            {% set sn = namespace(name='', climate=none, hold=none) %}
+            {% for e in area_entities(area) | select('match', '^climate[.]') | list %}
+              {% if state_attr(e, 'automation_entity_id') == this.entity_id %}
+                {% set sn.climate = e %}
+                {% set sn.name = (state_attr(e, 'active_schedule_name') or '')
+                     | replace('|', ' ') | replace(';', ' ') %}
+                {% set sn.name = sn.name[:40] %}
+                {% set sn.hold = state_attr(e, 'schedule_hold_until') %}
+              {% endif %}
+            {% endfor %}
+            {% if sn.climate and sn.name and not sn.hold and is_number(state_attr(sn.climate, 'temperature')) %}
+              {% set target = state_attr(sn.climate, 'temperature') | float | round(1) %}
+            {% endif %}
+            {% set ns.out = ns.out + [area ~ '|' ~ name ~ '|' ~ temp ~ '|' ~ target ~ '|' ~ action ~ '|' ~ icon ~ '|' ~ sn.name] %}
           {% endfor %}
-          {% for e in r.trv %}
-            {% set c = state_attr(e, 'current_temperature') %}
-            {% if is_number(c) %}{% set r.tt = r.tt + [c | float] %}{% endif %}
-            {% set c = state_attr(e, 'temperature') %}
-            {% if states(e) not in ['off', 'unavailable', 'unknown'] and is_number(c) %}{% set r.ttar = r.ttar + [c | float] %}{% endif %}
-          {% endfor %}
-          {% set sp = (r.sens or r.at or r.tt) | sort %}
-          {% set n = sp | length %}
-          {% set temp = ((sp[n // 2] if n % 2 else (sp[n // 2 - 1] + sp[n // 2]) / 2) | round(1)) if n else '' %}
-          {% set tv = r.ttar or r.atar %}
-          {% if area in effective_targets %}
-            {% set target = effective_targets[area] | float | round(1) %}
-          {% elif tv %}
-            {% set target = (tv | sum / tv | length) | round(1) %}
-          {% else %}
-            {% set target = '' %}
-          {% endif %}
-          {% set units = r.trv | length + r.ac | length %}
-          {% if 'heating' in r.acts %}{% set action = 'heating' %}
-          {% elif 'cooling' in r.acts %}{% set action = 'cooling' %}
-          {% elif units and r.off == units %}{% set action = 'off' %}
-          {% else %}{% set action = 'idle' %}{% endif %}
-          {% set name = area_name(area) | replace('|', ' ') | replace(';', ' ') %}
-          {% set ns.out = ns.out + [area ~ '|' ~ name ~ '|' ~ temp ~ '|' ~ target ~ '|' ~ action ~ '|' ~ icon] %}
-        {% endfor %}
-        {{ 'v1;' ~ (ns.out | join(';')) }}
-  - action: "{{ action_prefix ~ '_set_rooms' }}"
-    continue_on_error: true
-    data:
-      data: "{{ payload }}"
-  - action: "{{ action_prefix ~ '_set_controller' }}"
-    data:
-      name: "{{ (this.attributes.friendly_name | default(this.entity_id)) ~ ' (' ~ this.entity_id ~ ')' }}"
-    continue_on_error: true
+          {{ 'v1;' ~ (ns.out | join(';')) }}
+    - action: "{{ action_prefix ~ '_set_rooms' }}"
+      continue_on_error: true
+      data:
+        data: "{{ payload }}"
+    - action: "{{ action_prefix ~ '_set_controller' }}"
+      data:
+        name: "{{ (this.attributes.friendly_name | default(this.entity_id)) ~ ' (' ~ this.entity_id ~ ')' }}"
+      continue_on_error: true
 
   # Weather: "w1;" then condition|temp|feels|humidity|wind|wind_unit|high|low|rain|precip.
   # Empty fields are unknown. "w1;" alone tells the thermostat there is no weather.

@@ -3,9 +3,10 @@
 // through the set_rooms API action.
 //
 // Format: "v1;" followed by records separated by ';'.
-// Record: area_id|name|temperature|target|action|icon
+// Record: area_id|name|temperature|target|action|icon|schedule
 // Empty temperature or target means unknown. Action is heating, cooling, off or idle.
 // Icon is an optional key mapped to a Material Design Icons glyph; empty uses the room initial.
+// Schedule is an optional friendly name of the active HA schedule; empty means manual control.
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -18,15 +19,19 @@ struct ThermostatRoom {
   std::string name;
   std::string action;
   std::string icon;
+  std::string schedule;
   float temp{NAN};
   float target{NAN};
 };
 
 struct ThermostatRooms {
   static constexpr int MAX = 6;
+  static constexpr size_t MAX_TEXT = 40;
   ThermostatRoom room[MAX];
   int count{0};
   uint32_t stamp{0};  // millis() of the last successful parse
+  bool last_parse_ok{true};
+  std::string last_error;
 
   static float to_float(const std::string &s) {
     if (s.empty())
@@ -34,6 +39,32 @@ struct ThermostatRooms {
     char *end = nullptr;
     float v = strtof(s.c_str(), &end);
     return end == s.c_str() ? NAN : v;
+  }
+
+  static std::string sanitize_field(const std::string &s) {
+    std::string out;
+    out.reserve(s.size());
+    for (char c : s) {
+      if (c == '|' || c == ';')
+        out.push_back(' ');
+      else
+        out.push_back(c);
+    }
+    while (!out.empty() && out.back() == ' ')
+      out.pop_back();
+    if (out.size() > MAX_TEXT) {
+      out.resize(MAX_TEXT - 3);
+      out += "...";
+    }
+    return out;
+  }
+
+  const char *status_text() const {
+    if (!last_parse_ok && !last_error.empty())
+      return last_error.c_str();
+    if (!last_parse_ok)
+      return "parse error";
+    return "ok";
   }
 
   // Material Design Icons glyph for a room icon key, or "" for initial-letter fallback.
@@ -55,14 +86,19 @@ struct ThermostatRooms {
     return "";
   }
 
-  // Replaces the room list. Returns false and clears the list if the payload is not version 1.
+  // Replaces the room list on a valid v1 payload.
+  // On a bad version prefix, keeps the previous rooms and sets last_error.
   bool parse(const std::string &s, uint32_t now_ms) {
-    count = 0;
-    if (s.compare(0, 3, "v1;") != 0)
+    if (s.compare(0, 3, "v1;") != 0) {
+      last_parse_ok = false;
+      last_error = "set_rooms: expected v1; prefix (kept previous rooms)";
       return false;
-    stamp = now_ms;
+    }
+    ThermostatRoom next[MAX];
+    int next_count = 0;
+    int skipped = 0;
     size_t pos = 3;
-    while (pos <= s.size() && count < MAX) {
+    while (pos <= s.size() && next_count < MAX) {
       size_t end = s.find(';', pos);
       if (end == std::string::npos)
         end = s.size();
@@ -70,10 +106,10 @@ struct ThermostatRooms {
       pos = end + 1;
       if (rec.empty())
         continue;
-      std::string f[6];
+      std::string f[7];
       size_t start = 0;
       int n = 0;
-      while (n < 6) {
+      while (n < 7) {
         size_t bar = rec.find('|', start);
         if (bar == std::string::npos) {
           f[n++] = rec.substr(start);
@@ -82,15 +118,30 @@ struct ThermostatRooms {
         f[n++] = rec.substr(start, bar - start);
         start = bar + 1;
       }
-      if (n < 5 || f[0].empty())
+      if (n < 5 || f[0].empty()) {
+        skipped++;
         continue;
-      ThermostatRoom &r = room[count++];
-      r.id = f[0];
-      r.name = f[1];
+      }
+      ThermostatRoom &r = next[next_count++];
+      r.id = sanitize_field(f[0]);
+      r.name = sanitize_field(f[1]);
       r.temp = to_float(f[2]);
       r.target = to_float(f[3]);
-      r.action = f[4];
-      r.icon = (n >= 6) ? f[5] : "";
+      r.action = sanitize_field(f[4]);
+      r.icon = (n >= 6) ? sanitize_field(f[5]) : "";
+      r.schedule = (n >= 7) ? sanitize_field(f[6]) : "";
+    }
+    for (int i = 0; i < next_count; i++)
+      room[i] = next[i];
+    count = next_count;
+    stamp = now_ms;
+    last_parse_ok = true;
+    if (skipped > 0) {
+      char buf[48];
+      snprintf(buf, sizeof(buf), "set_rooms: skipped %d bad record(s)", skipped);
+      last_error = buf;
+    } else {
+      last_error.clear();
     }
     return true;
   }

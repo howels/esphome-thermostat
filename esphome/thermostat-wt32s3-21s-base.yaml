@@ -29,7 +29,12 @@ api:
         data: string
       then:
         - lambda: |-
-            thermostat_rooms.parse(data, millis());
+            bool ok = thermostat_rooms.parse(data, millis());
+            if (!ok) {
+              ESP_LOGW("rooms", "%s", thermostat_rooms.status_text());
+            } else if (!thermostat_rooms.last_error.empty()) {
+              ESP_LOGW("rooms", "%s", thermostat_rooms.last_error.c_str());
+            }
             if (id(sel_room) < 1 || id(sel_room) > thermostat_rooms.count) id(sel_room) = 1;
             // Drop the optimistic target once HA reports the value we sent.
             if (id(room_set_pending) && id(sel_room) <= thermostat_rooms.count) {
@@ -82,7 +87,7 @@ esphome:
   # so the blueprint device selector lists only this firmware.
   project:
     name: howels.thermostat
-    version: "1.2.0"
+    version: "1.3.0"
   includes:
     - thermostat_rooms.h
     - thermostat_weather.h
@@ -2143,12 +2148,25 @@ script:
           text: !lambda |-
             int s = id(sel_room);
             if (s < 1 || s > thermostat_rooms.count) return "";
-            const std::string &a = thermostat_rooms.room[s - 1].action;
-            if (a == "heating") return "Heating";
-            if (a == "cooling") return "Cooling";
-            if (a == "off") return "Off";
-            if (a == "idle") return "Idle";
-            return "";
+            const ThermostatRoom &r = thermostat_rooms.room[s - 1];
+            const char *action = "Idle";
+            if (r.action == "heating") action = "Heating";
+            else if (r.action == "cooling") action = "Cooling";
+            else if (r.action == "off") action = "Off";
+            else if (r.action == "idle") action = "Idle";
+            else if (r.action.empty()) action = "";
+            static char buf[64];
+            if (!thermostat_rooms.last_parse_ok) {
+              snprintf(buf, sizeof(buf), "%s (stale)", action[0] ? action : "Rooms");
+              return buf;
+            }
+            if (r.schedule.empty()) return action;
+            if (action[0] == '\0') {
+              snprintf(buf, sizeof(buf), "%.40s", r.schedule.c_str());
+              return buf;
+            }
+            snprintf(buf, sizeof(buf), "%.20s · %.20s", action, r.schedule.c_str());
+            return buf;
 
   # Each detent changes a local target and redraws at once. One request goes to
   # HA after 700 ms of stillness. The HA script applies it to every unit in the
