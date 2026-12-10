@@ -3,10 +3,14 @@
 // through the set_rooms API action.
 //
 // Format: "v1;" followed by records separated by ';'.
-// Record: area_id|name|temperature|target|action|icon|schedule
+// Record: area_id|name|temperature|target|action|icon|schedule|mode|hold|schedules
+// The last three fields are optional. A 7-field record is manual mode with no schedule list.
 // Empty temperature or target means unknown. Action is heating, cooling, off or idle.
 // Icon is an optional key mapped to a Material Design Icons glyph; empty uses the room initial.
-// Schedule is an optional friendly name of the active HA schedule; empty means manual control.
+// Schedule is the friendly name of the schedule currently in effect; empty means manual control.
+// Mode is off, heat, cool or heat_cool. Hold is 1 while a manual override suspends a schedule.
+// Schedules is a comma-separated list of id~name, with * before the id of the active schedule.
+// A trailing +N counts schedules that did not fit on the ring.
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -14,14 +18,103 @@
 #include <cstdlib>
 #include <string>
 
+struct RoomScheduleSlot {
+  std::string id;
+  std::string name;
+  bool active{false};
+};
+
 struct ThermostatRoom {
+  static constexpr int MAX_SCHEDULES = 6;
   std::string id;
   std::string name;
   std::string action;
   std::string icon;
   std::string schedule;
+  std::string mode;
+  RoomScheduleSlot schedules[MAX_SCHEDULES];
+  int schedule_count{0};
+  int schedules_omitted{0};
+  bool hold{false};
   float temp{NAN};
   float target{NAN};
+
+  // "Schedule · Name", "Manual · Held", or "Manual".
+  std::string control_line() const {
+    if (!schedule.empty())
+      return std::string("Schedule · ") + schedule;
+    if (hold)
+      return "Manual · Held";
+    return "Manual";
+  }
+
+  static const char *action_word(const std::string &action) {
+    if (action == "heating") return "Heating";
+    if (action == "cooling") return "Cooling";
+    if (action == "off") return "Off";
+    if (action.empty()) return "";
+    return "Idle";
+  }
+
+  static const char *action_short(const std::string &action) {
+    if (action == "heating") return "Heat";
+    if (action == "cooling") return "Cool";
+    if (action == "off") return "Off";
+    return "Idle";
+  }
+
+  const char *mode_word() const {
+    if (mode == "off") return "Off";
+    if (mode == "heat") return "Heat";
+    if (mode == "cool") return "Cool";
+    if (mode == "heat_cool") return "Heat or cool";
+    return "--";
+  }
+
+  const char *mode_icon() const {
+    if (mode == "off") return "\U000F0425";
+    if (mode == "heat") return "\U000F0238";
+    if (mode == "cool") return "\U000F0717";
+    if (mode == "heat_cool") return "\U000F1A79";
+    return "\U000F050F";
+  }
+
+  // A mode change holds until the next schedule entry when a schedule owns the
+  // room. Otherwise the room climate copies the mode onto the central climate.
+  const char *mode_effect() const {
+    if (hold || !schedule.empty())
+      return "Until next schedule";
+    for (int i = 0; i < schedule_count; i++)
+      if (schedules[i].active)
+        return "Until next schedule";
+    return "Sets house mode";
+  }
+
+  uint32_t mode_color() const {
+    if (mode == "off") return 0xFFFFFF;
+    if (mode == "cool") return 0x2196F3;
+    if (mode == "heat_cool") return 0xFFC107;
+    if (mode == "heat") return 0xFF5722;
+    return 0xFFFFFF;
+  }
+
+  uint32_t control_color() const {
+    return schedule.empty() ? 0x90A4AE : 0xFFC107;
+  }
+
+  // Slot number. Initials collide, and the button font has no non-ASCII letters.
+  std::string schedule_button_label(int idx) const {
+    if (idx < 0 || idx >= schedule_count || idx > 8)
+      return "";
+    char buf[2] = {char('1' + idx), '\0'};
+    return buf;
+  }
+
+  uint32_t schedule_color(int idx) const {
+    if (idx < 0 || idx >= schedule_count || !schedules[idx].active)
+      return 0xFFFFFF;
+    return schedule.empty() ? 0x90A4AE : 0xFFC107;
+  }
 };
 
 struct ThermostatRooms {
@@ -39,6 +132,19 @@ struct ThermostatRooms {
     char *end = nullptr;
     float v = strtof(s.c_str(), &end);
     return end == s.c_str() ? NAN : v;
+  }
+
+  // ASCII letter or digit from the button font. Anything else is "?".
+  static std::string initial_glyph(const std::string &name) {
+    if (name.empty())
+      return "";
+    unsigned char c = (unsigned char) name[0];
+    if (c < 0x80) {
+      char u = (char) toupper(c);
+      if ((u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9'))
+        return std::string(1, u);
+    }
+    return "?";
   }
 
   static std::string sanitize_field(const std::string &s) {
@@ -86,6 +192,54 @@ struct ThermostatRooms {
     return "";
   }
 
+  // id~name entries, comma-separated. A leading * marks the active schedule.
+  // Names are capped per slot. The whole field is not passed through sanitize_field,
+  // which would cut a six-schedule list down to 40 characters.
+  static void parse_schedules(const std::string &field, ThermostatRoom &room) {
+    room.schedule_count = 0;
+    room.schedules_omitted = 0;
+    size_t pos = 0;
+    while (pos < field.size() && room.schedule_count < ThermostatRoom::MAX_SCHEDULES) {
+      size_t comma = field.find(',', pos);
+      if (comma == std::string::npos)
+        comma = field.size();
+      std::string item = field.substr(pos, comma - pos);
+      pos = comma + 1;
+      if (item.empty())
+        continue;
+      if (item[0] == '+') {
+        char *end = nullptr;
+        long extra = strtol(item.c_str() + 1, &end, 10);
+        if (end != item.c_str() + 1 && extra > 0)
+          room.schedules_omitted += (int) extra;
+        continue;
+      }
+      bool active = false;
+      if (item[0] == '*') {
+        active = true;
+        item.erase(0, 1);
+      }
+      size_t tilde = item.find('~');
+      std::string id;
+      std::string name;
+      if (tilde == std::string::npos) {
+        id = item;
+        name = item;
+      } else {
+        id = item.substr(0, tilde);
+        name = item.substr(tilde + 1);
+      }
+      id = sanitize_field(id);
+      name = sanitize_field(name);
+      if (id.empty())
+        continue;
+      RoomScheduleSlot &slot = room.schedules[room.schedule_count++];
+      slot.id = id;
+      slot.name = name.empty() ? id : name;
+      slot.active = active;
+    }
+  }
+
   // Replaces the room list on a valid v1 payload.
   // On a bad version prefix, keeps the previous rooms and sets last_error.
   bool parse(const std::string &s, uint32_t now_ms) {
@@ -94,7 +248,8 @@ struct ThermostatRooms {
       last_error = "set_rooms: expected v1; prefix (kept previous rooms)";
       return false;
     }
-    ThermostatRoom next[MAX];
+    // Static: each room holds schedule strings, and six of them overflow a small loop stack.
+    static ThermostatRoom next[MAX];
     int next_count = 0;
     int skipped = 0;
     size_t pos = 3;
@@ -106,10 +261,10 @@ struct ThermostatRooms {
       pos = end + 1;
       if (rec.empty())
         continue;
-      std::string f[7];
+      std::string f[10];
       size_t start = 0;
       int n = 0;
-      while (n < 7) {
+      while (n < 10) {
         size_t bar = rec.find('|', start);
         if (bar == std::string::npos) {
           f[n++] = rec.substr(start);
@@ -123,6 +278,7 @@ struct ThermostatRooms {
         continue;
       }
       ThermostatRoom &r = next[next_count++];
+      r = ThermostatRoom{};
       r.id = sanitize_field(f[0]);
       r.name = sanitize_field(f[1]);
       r.temp = to_float(f[2]);
@@ -130,6 +286,16 @@ struct ThermostatRooms {
       r.action = sanitize_field(f[4]);
       r.icon = (n >= 6) ? sanitize_field(f[5]) : "";
       r.schedule = (n >= 7) ? sanitize_field(f[6]) : "";
+      r.mode = "";
+      if (n >= 8) {
+        const std::string mode = sanitize_field(f[7]);
+        if (mode == "off" || mode == "heat" || mode == "cool" || mode == "heat_cool")
+          r.mode = mode;
+      }
+      r.hold = (n >= 9 && sanitize_field(f[8]) == "1");
+      r.schedule_count = 0;
+      if (n >= 10)
+        parse_schedules(f[9], r);
     }
     for (int i = 0; i < next_count; i++)
       room[i] = next[i];
@@ -186,10 +352,8 @@ struct ThermostatRooms {
     const char *g = icon_for(room[idx].icon);
     if (g[0])
       return std::string(g);
-    if (!room[idx].name.empty()) {
-      char c = (char) toupper((unsigned char) room[idx].name[0]);
-      return std::string(1, c);
-    }
+    if (!room[idx].name.empty())
+      return initial_glyph(room[idx].name);
     return "";
   }
 

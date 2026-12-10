@@ -95,9 +95,11 @@ blueprint:
     Create one automation from this blueprint for each thermostat and select
     that thermostat. The automation calls esphome.<node>_set_rooms,
     esphome.<node>_set_weather and esphome.<node>_set_controller, where <node>
-    is the device's Node name sensor. It listens for esphome.thermostat_room_set
-    and esphome.thermostat_rooms_request and acts only when the event's node
-    matches the selected device. Abstract Thermostats room climates mirror the
+    is the device's Node name sensor. It listens for esphome.thermostat_room_set,
+    esphome.thermostat_room_mode, esphome.thermostat_room_schedule and
+    esphome.thermostat_rooms_request and acts only when the event's node
+    matches the selected device. When Abstract Thermostats owns the dial, that
+    integration handles the events instead. Abstract Thermostats room climates mirror the
     central heating HVAC mode that the ESPHome dial writes (off, heat, cool,
     heat_cool). The ESPHome device must be allowed to perform Home Assistant
     actions. Flash the firmware that publishes Node name and the project
@@ -786,6 +788,12 @@ triggers:
   - trigger: event
     event_type: esphome.thermostat_room_set
     id: set
+  - trigger: event
+    event_type: esphome.thermostat_room_mode
+    id: mode
+  - trigger: event
+    event_type: esphome.thermostat_room_schedule
+    id: schedule
 
 variables:
   raw_slots:
@@ -887,6 +895,44 @@ actions:
     continue_on_error: true
     data:
       automation_entity_id: "{{ this.entity_id }}"
+
+  # Room mode and schedule from the dial. Skipped when the integration owns the dial.
+  - if:
+      - condition: template
+        value_template: >-
+          {{ not owns_dial and trigger.id == 'mode' and trigger.event.data.room in rooms_in
+             and trigger.event.data.hvac_mode in ['off', 'heat', 'cool', 'heat_cool'] }}
+    then:
+      - variables:
+          room_mode_entity: >-
+            {% set ns = namespace(e='') %}
+            {% for e in area_entities(trigger.event.data.room) | select('match', '^climate[.]') %}
+              {% if state_attr(e, 'automation_entity_id') == this.entity_id %}
+                {% set ns.e = e %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.e }}
+      - if:
+          - condition: template
+            value_template: "{{ room_mode_entity != '' }}"
+        then:
+          - action: climate.set_hvac_mode
+            continue_on_error: true
+            target:
+              entity_id: "{{ room_mode_entity }}"
+            data:
+              hvac_mode: "{{ trigger.event.data.hvac_mode }}"
+  - if:
+      - condition: template
+        value_template: >-
+          {{ not owns_dial and trigger.id == 'schedule' and trigger.event.data.room in rooms_in }}
+    then:
+      - action: abstract_thermostats.set_active_schedule
+        continue_on_error: true
+        data:
+          area_id: "{{ trigger.event.data.room }}"
+          automation_entity_id: "{{ this.entity_id }}"
+          schedule_id: "{{ trigger.event.data.schedule_id | default('') }}"
 
   # Branch 1: A temperature request from the thermostat dial.
   # Skipped when Abstract Thermostats owns dial (integration coordinator).
@@ -1291,7 +1337,8 @@ actions:
             hvac_mode: "off"
 
   # Room list: "v1;" then one record per room,
-  # area_id|name|temperature|target|action|icon|schedule.
+  # area_id|name|temperature|target|action|icon|schedule|mode|hold|schedules.
+  # schedule is blank during a hold. schedules is id~name, * marks active, +N counts names past six.
   # Skipped when Abstract Thermostats owns dial.
   - if:
       - condition: template
@@ -1375,10 +1422,32 @@ actions:
                 {% set sn.hold = state_attr(e, 'schedule_hold_until') %}
               {% endif %}
             {% endfor %}
-            {% if sn.climate and sn.name and not sn.hold and is_number(state_attr(sn.climate, 'temperature')) %}
+            {% set sched_name = sn.name if sn.name and not sn.hold else '' %}
+            {% if sn.climate and sched_name and is_number(state_attr(sn.climate, 'temperature')) %}
               {% set target = state_attr(sn.climate, 'temperature') | float | round(1) %}
             {% endif %}
-            {% set ns.out = ns.out + [area ~ '|' ~ name ~ '|' ~ temp ~ '|' ~ target ~ '|' ~ action ~ '|' ~ icon ~ '|' ~ sn.name] %}
+            {% set mode = states(sn.climate) if sn.climate and states(sn.climate) in ['off', 'heat', 'cool', 'heat_cool'] else '' %}
+            {% set holdf = '1' if sn.hold else '' %}
+            {% set parts = namespace(items=[]) %}
+            {% set extra = namespace(n=0) %}
+            {% if sn.climate %}
+              {% for sch in state_attr(sn.climate, 'schedules') or [] if sch.entries %}
+                {% if parts.items | length >= 6 %}
+                  {% set extra.n = extra.n + 1 %}
+                {% else %}
+                  {% set sid = (sch.id | string) | replace('|', ' ') | replace(';', ' ') | replace(',', ' ') | replace('~', ' ') | replace('*', ' ') | trim %}
+                  {% set nm = ((sch.name or sid) | string) | replace('|', ' ') | replace(';', ' ') | replace(',', ' ') | replace('~', ' ') | replace('*', ' ') | trim %}
+                  {% if sid %}
+                    {% set parts.items = parts.items + [('*' if sch.active else '') ~ sid ~ '~' ~ nm] %}
+                  {% endif %}
+                {% endif %}
+              {% endfor %}
+            {% endif %}
+            {% set sched_list = parts.items | join(',') %}
+            {% if extra.n > 0 %}
+              {% set sched_list = (sched_list ~ ',' if sched_list else '') ~ '+' ~ extra.n %}
+            {% endif %}
+            {% set ns.out = ns.out + [area ~ '|' ~ name ~ '|' ~ temp ~ '|' ~ target ~ '|' ~ action ~ '|' ~ icon ~ '|' ~ sched_name ~ '|' ~ mode ~ '|' ~ holdf ~ '|' ~ sched_list] %}
           {% endfor %}
           {{ 'v1;' ~ (ns.out | join(';')) }}
     - action: "{{ action_prefix ~ '_set_rooms' }}"
