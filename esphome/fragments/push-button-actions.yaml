@@ -1,0 +1,11 @@
+# Centre press. LVGL reads push_button as the encoder ENTER key.
+# These actions only log and wake the screen. Widget clicks come from LVGL.
+filters:
+  - delayed_on_off: 20ms
+on_press:
+  - logger.log:
+      format: "button: press (page=%d ui_page=%d)"
+      args: [ 'id(cur_page)', 'id(ui_page)' ]
+  - script.execute: ui_wake
+on_release:
+  - logger.log: "button: release"

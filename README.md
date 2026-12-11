@@ -1,11 +1,13 @@
 # esphome-thermostat
 
-ESPHome LVGL firmware and a single Home Assistant automation blueprint for a WT32S3-21S (ZX2D10GE01R-V4848) 480×480 rotary display acting as a central and multi-room thermostat.
+ESPHome LVGL firmware and a single Home Assistant automation blueprint for a 480×480 rotary display acting as a central and multi-room thermostat. Two panels are supported. The WT32S3-21S (ZX2D10GE01R-V4848) and the Elecrow CrowPanel 2.1 inch rotary display are both 480×480, so the menu geometry is the same on both.
 
 ## Architecture
 
-- **ESPHome firmware** (`esphome/thermostat-wt32s3-21s-base.yaml`): drives the ST7701S display, rotary encoder, push button, backlight timeout with 5 s fade-out, and LVGL UI. It publishes `Node name` (`App.get_name()`) and registers as project `howels.thermostat`. Room lists and outdoor weather arrive over `esphome.<node>_set_rooms` and `esphome.<node>_set_weather`. The `set_rooms` contract is documented in [`contract/set-rooms-v1.md`](contract/set-rooms-v1.md) (`v1;` then `area_id|name|temperature|target|action|icon|schedule|mode|hold|schedules`). A bad payload keeps the previous room list and logs an error; the dial may show `(stale)`. Dial changes fire `esphome.thermostat_room_set`, `esphome.thermostat_room_mode`, `esphome.thermostat_room_schedule`, and `esphome.thermostat_rooms_request` with the node name in the event data. Daily room schedules are authored in Home Assistant ([Abstract Thermostats](https://github.com/howels/ha-abstract-thermostats)). The dial shows whether a room is under Manual or Schedule control and can select the room mode or an active schedule.
-- **Local device file** (`esphome/thermostat-example.yaml`): holds only per-device substitutions, Wi-Fi credentials, fallback AP details and the API encryption key, then includes the base package.
+- **Shared UI** (`esphome/thermostat-common.yaml`): LVGL pages, backlight timeout with 5 s fade-out, and the Home Assistant contract. It publishes `Node name` (`App.get_name()`) and registers as project `howels.thermostat`. Room lists and outdoor weather arrive over `esphome.<node>_set_rooms` and `esphome.<node>_set_weather`. The `set_rooms` contract is documented in [`contract/set-rooms-v1.md`](contract/set-rooms-v1.md) (`v1;` then `area_id|name|temperature|target|action|icon|schedule|mode|hold|schedules`). A bad payload keeps the previous room list and logs an error; the dial may show `(stale)`. Dial changes fire `esphome.thermostat_room_set`, `esphome.thermostat_room_mode`, `esphome.thermostat_room_schedule`, and `esphome.thermostat_rooms_request` with the node name in the event data. Daily room schedules are authored in Home Assistant ([Abstract Thermostats](https://github.com/howels/ha-abstract-thermostats)). The dial shows whether a room is under Manual or Schedule control and can select the room mode or an active schedule. `esphome.project.version` lives in this file.
+- **WT32S3-21S hardware** (`esphome/thermostat-wt32s3-21s-base.yaml`): ST7701S panel, rotary encoder, centre button, backlight, RGB ring and vibration motor.
+- **Elecrow CrowPanel 2.1 hardware** (`esphome/thermostat-elecrow-21-base.yaml`): ST7701S panel on the RGB bus, brought up through the PCF8574 expander, rotary encoder and centre button. A touch on the panel wakes the backlight. The published pinout has no addressable RGB ring and no vibration motor, so those outputs are unused. The knob and the centre press operate the same menus as the WT32S3-21S.
+- **Local device file** (`esphome/thermostat-example.yaml` or `esphome/thermostat-elecrow-21-example.yaml`): holds only per-device substitutions, Wi-Fi credentials, fallback AP details and the API encryption key, then includes the matching hardware package.
 - **Home Assistant blueprint** (`blueprints/thermostat_rooms.yaml`): one automation per thermostat. Each automation selects its device and resolves that device's Room targets entity and action names on every run. It coordinates central heating, radiator valves (TRVs) and air conditioning for the areas configured in that automation.
 
 ## UI overview
@@ -16,18 +18,19 @@ ESPHome LVGL firmware and a single Home Assistant automation blueprint for a WT3
 - **Room temperature page**: one click on a room in the main hub. Rotate to adjust that room's target (debounced by 700 ms). The page states `Schedule · name`, `Manual`, or `Manual · Held`, plus the current action. A second click opens the room hub. Long press returns to the main dial.
 - **Room hub**: amber ring and a `Room menu` title, distinct from the main hub. Back returns to the main hub. The other buttons open the temperature page, the room mode ring, or the room schedule ring. Long press returns to the main dial.
 - **Room mode and schedule rings**: Off, Heat, Cool, or Heat/Cool. With a schedule active this holds until the next entry. With no schedule it sets the house mode, and the page says so. Clear schedule removes the active schedule. Choosing the schedule that is already active clears a hold and resumes it. The ring shows at most six schedules, numbered, and says when more exist.
-- **Backlight timeout**: exposed as a `Backlight timeout` configuration number entity in Home Assistant (0–3600 s, 0 disables). When the timer expires, the backlight and RGB ring fade out over 5 s. Any press or rotation wakes the display without activating a widget.
+- **Backlight timeout**: exposed as a `Backlight timeout` configuration number entity in Home Assistant (0–3600 s, 0 disables). When the timer expires, the backlight fades out over 5 s. On the WT32S3-21S the RGB ring fades with it. A press or a rotation wakes the display without activating a widget. On the CrowPanel a touch does the same.
 
 ## Installation
 
 ### 1. ESPHome
 
 1. Copy the contents of `esphome/` into your ESPHome `config/` directory.
-2. Copy `thermostat-example.yaml` to `thermostat-wt32s3-21s.yaml` and fill in your substitutions and `!secret` entries.
+2. For a WT32S3-21S, copy `thermostat-example.yaml` to `thermostat-wt32s3-21s.yaml`. For an Elecrow CrowPanel 2.1, copy `thermostat-elecrow-21-example.yaml` to `thermostat-elecrow-21.yaml`. Fill in the substitutions and `!secret` entries.
 3. Compile and upload with ESPHome 2026.11 or newer:
    ```bash
    esphome run thermostat-wt32s3-21s.yaml
    ```
+   or `esphome run thermostat-elecrow-21.yaml`.
 4. In Home Assistant, open Settings > Devices & services > ESPHome, choose Configure on the thermostat entry, and enable **Allow the device to perform Home Assistant actions**.
 
 ### 2. Home Assistant blueprint
@@ -54,7 +57,7 @@ The runaway guard is off by default. Turn on **Runaway guard** in the automation
 
 ## Releases
 
-Versions are Git tags of the form `vMAJOR.MINOR.PATCH`. A tag with a hyphenated suffix, such as `v1.1.0-rc.1`, is a pre-release. Pushing the tag runs `.github/workflows/release.yml`. The workflow checks that `esphome.project.version` in `esphome/thermostat-wt32s3-21s-base.yaml` equals the tag with the leading `v` and any pre-release suffix removed, then opens a GitHub release. The release notes are the annotated tag message. A lightweight tag has no message, and the workflow fails.
+Versions are Git tags of the form `vMAJOR.MINOR.PATCH`. A tag with a hyphenated suffix, such as `v1.1.0-rc.1`, is a pre-release. Pushing the tag runs `.github/workflows/release.yml`. The workflow checks that `esphome.project.version` in `esphome/thermostat-common.yaml` equals the tag with the leading `v` and any pre-release suffix removed, then opens a GitHub release. The release notes are the annotated tag message. A lightweight tag has no message, and the workflow fails.
 
 A change to the blueprint inputs, the `node` field on the thermostat events, or the `esphome.<node>_set_*` actions is breaking and takes a new major version. Set `project.version` to that version and commit it before tagging.
 

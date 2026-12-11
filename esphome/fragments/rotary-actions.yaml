@@ -1,0 +1,47 @@
+# Knob turns. A turn that finds the backlight off only wakes the screen.
+on_value:
+  # Wake first: a rotation that wakes the screen only wakes it.
+  - script.execute: ui_wake
+  - if:
+      condition:
+        lambda: 'return id(ui_page) == 1 && id(hvac_mode).state == "off";'
+      then:
+        - script.execute: ui_heating_on
+on_clockwise:
+  - if:
+      condition:
+        and:
+          - light.is_on: backlight
+          - lambda: 'return id(ui_page) == 1 && id(hvac_adjustable);'
+      then:
+        - script.execute:
+            id: nudge_set_temp
+            delta: 0.5
+  - if:
+      condition:
+        and:
+          - light.is_on: backlight
+          - lambda: 'return id(ui_page) == 7;'
+      then:
+        - script.execute:
+            id: nudge_room_temp
+            delta: 0.5
+on_anticlockwise:
+  - if:
+      condition:
+        and:
+          - light.is_on: backlight
+          - lambda: 'return id(ui_page) == 1 && id(hvac_adjustable);'
+      then:
+        - script.execute:
+            id: nudge_set_temp
+            delta: -0.5
+  - if:
+      condition:
+        and:
+          - light.is_on: backlight
+          - lambda: 'return id(ui_page) == 7;'
+      then:
+        - script.execute:
+            id: nudge_room_temp
+            delta: -0.5

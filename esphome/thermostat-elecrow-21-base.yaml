@@ -1,0 +1,258 @@
+# Elecrow CrowPanel 2.1 inch rotary display (480×480 IPS, ESP32-S3R8).
+# Menus, dial and the Home Assistant contract are in thermostat-common.yaml.
+# This panel is 480×480, the same geometry that file is drawn for, so the
+# pages are not scaled.
+#
+# Pinout and the ST7701S register sequence follow Elecrow's board definition
+# and the ESPHome configuration published for this panel. The RGB bus is
+# 16 bits wide. The panel still has to be programmed for RGB666: in 16-bit
+# mode black is drawn green. mipi_rgb appends that pixel format, the MADCTL
+# byte, sleep-out and display-on after the sequence below.
+#
+# There is no addressable RGB ring and no vibration motor on the published
+# pinout. rgb_ring and vibration exist so the shared idle and haptic scripts
+# compile; neither drives a pin. A touch wakes the backlight. The knob and
+# the centre press drive the menus.
+
+substitutions:
+  device_description: 'Elecrow CrowPanel 2.1 inch 480x480 rotary display'
+
+packages:
+  thermostat: !include thermostat-common.yaml
+
+esphome:
+  # Arduino-style PSRAM guard used by the panel drivers. Octal PSRAM itself
+  # is selected by the psram block below, and flash mode is dio.
+  build_flags:
+    - -DBOARD_HAS_PSRAM
+  # GPIO outputs initialise at priority 800 and drive the expander pins off.
+  # The display component sets up at 600. This sequence runs between the two,
+  # and the delays block so the panel is out of reset before that setup.
+  on_boot:
+    - priority: 700
+      then:
+        - lambda: |-
+            id(lcd_power).turn_on();
+            id(display_reset).turn_on();
+            delay(100);
+            id(display_reset).turn_off();
+            delay(100);
+            id(tp_reset).turn_on();
+            delay(100);
+            id(tp_reset).turn_off();
+            delay(120);
+            id(tp_reset).turn_on();
+            delay(120);
+            id(tp_intr).turn_on();
+
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  flash_mode: dio
+  cpu_frequency: 240MHz
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      CONFIG_ESPTOOLPY_FLASHSIZE_16MB: y
+      CONFIG_ESP32S3_DATA_CACHE_64KB: y
+      CONFIG_SPIRAM_FETCH_INSTRUCTIONS: y
+      CONFIG_SPIRAM_RODATA: y
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+i2c:
+  sda: 38
+  scl: 39
+  id: bus_a
+  scan: true
+
+pcf8574:
+  - id: pcf
+    address: 0x21
+    i2c_id: bus_a
+    # Do not write the expander during its own setup. The boot sequence
+    # applies LCD power and the reset pulses after the GPIO outputs exist.
+    reset: false
+
+# PCF8574 pins: P0 touch reset, P2 touch interrupt line (driven high, the
+# controller is polled), P3 LCD power, P4 LCD reset, P5 encoder button.
+output:
+  - platform: ledc
+    id: display_led
+    pin: 6
+    frequency: 19531Hz
+    zero_means_zero: true
+  - platform: gpio
+    id: lcd_power
+    pin:
+      pcf8574: pcf
+      number: 3
+      mode:
+        output: true
+  - platform: gpio
+    id: display_reset
+    pin:
+      pcf8574: pcf
+      number: 4
+      mode:
+        output: true
+      inverted: true
+  - platform: gpio
+    id: tp_reset
+    pin:
+      pcf8574: pcf
+      number: 0
+      mode:
+        output: true
+  - platform: gpio
+    id: tp_intr
+    pin:
+      pcf8574: pcf
+      number: 2
+      mode:
+        output: true
+  # The shared backlight script fades rgb_ring. This board has no such LED.
+  - platform: template
+    id: rgb_unused
+    type: float
+    write_action:
+      - lambda: 'return;'
+
+light:
+  - platform: monochromatic
+    id: rgb_ring
+    output: rgb_unused
+    name: RGB ring
+    internal: true
+    default_transition_length: 0s
+
+switch:
+  - platform: template
+    id: vibration
+    name: Vibration Motor
+    icon: mdi:vibrate
+    internal: true
+    optimistic: true
+
+binary_sensor:
+  - platform: gpio
+    name: Button
+    id: push_button
+    icon: mdi:circle-outline
+    internal: true
+    pin:
+      pcf8574: pcf
+      number: 5
+      mode:
+        input: true
+      inverted: true
+    <<: !include fragments/push-button-actions.yaml
+
+sensor:
+  # Elecrow's pin definition is encoder A on GPIO42 and encoder B on GPIO4.
+  # Those pins are swapped here so a clockwise turn matches the WT32 screen.
+  - platform: rotary_encoder
+    name: Rotary Encoder
+    id: rotary
+    icon: mdi:cached
+    internal: true
+    pin_a:
+      number: 4
+      mode:
+        input: true
+        pullup: true
+    pin_b:
+      number: 42
+      mode:
+        input: true
+        pullup: true
+    <<: !include fragments/rotary-actions.yaml
+
+touchscreen:
+  - platform: cst816
+    id: panel_touch
+    i2c_id: bus_a
+    address: 0x15
+    update_interval: 50ms
+    skip_probe: true
+    # Wake only. The menus are operated with the knob and the centre press.
+    on_touch:
+      then:
+        - script.execute: ui_wake
+
+spi:
+  id: display_spi
+  clk_pin: 2
+  mosi_pin: 1
+
+display:
+  - platform: mipi_rgb
+    id: screen
+    spi_id: display_spi
+    model: CUSTOM
+    spi_mode: MODE3
+    data_rate: 2MHz
+    color_order: RGB
+    invert_colors: false
+    pixel_mode: 18bit
+    auto_clear_enabled: false
+    update_interval: never
+    show_test_card: false
+    dimensions:
+      width: 480
+      height: 480
+    cs_pin: 16
+    de_pin: 40
+    hsync_pin: 15
+    vsync_pin: 7
+    pclk_pin: 41
+    pclk_frequency: 18MHz
+    pclk_inverted: true
+    hsync_front_porch: 20
+    hsync_pulse_width: 10
+    hsync_back_porch: 10
+    vsync_front_porch: 8
+    vsync_pulse_width: 10
+    vsync_back_porch: 10
+    data_pins:
+      red: [46, 3, 8, 18, 17]
+      green: [14, 13, 12, 11, 10, 9]
+      blue: [5, 45, 48, 47, 21]
+    init_sequence:
+      # st7701_type5, from Elecrow's Arduino_ST7701_RGBPanel sequence.
+      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x10]
+      - [0xC0, 0x3B, 0x00]
+      - [0xC1, 0x0B, 0x02]
+      - [0xC2, 0x00, 0x02]
+      - [0xCC, 0x10]
+      - [0xCD, 0x08]
+      - [0xB0, 0x02, 0x13, 0x1B, 0x0D, 0x10, 0x05, 0x08, 0x07, 0x07, 0x24, 0x04, 0x11, 0x0E, 0x2C, 0x33, 0x1D]
+      - [0xB1, 0x05, 0x13, 0x1B, 0x0D, 0x11, 0x05, 0x08, 0x07, 0x07, 0x24, 0x04, 0x11, 0x0E, 0x2C, 0x33, 0x1D]
+      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x11]
+      - [0xB0, 0x5D]
+      - [0xB1, 0x43]
+      - [0xB2, 0x81]
+      - [0xB3, 0x80]
+      - [0xB5, 0x43]
+      - [0xB7, 0x85]
+      - [0xB8, 0x20]
+      - [0xC1, 0x78]
+      - [0xC2, 0x78]
+      - [0xD0, 0x88]
+      - [0xE0, 0x00, 0x00, 0x02]
+      - [0xE1, 0x03, 0xA0, 0x00, 0x00, 0x04, 0xA0, 0x00, 0x00, 0x00, 0x20, 0x20]
+      - [0xE2, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+      - [0xE3, 0x00, 0x00, 0x11, 0x00]
+      - [0xE4, 0x22, 0x00]
+      - [0xE5, 0x05, 0xEC, 0xA0, 0xA0, 0x07, 0xEE, 0xA0, 0xA0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+      - [0xE6, 0x00, 0x00, 0x11, 0x00]
+      - [0xE7, 0x22, 0x00]
+      - [0xE8, 0x06, 0xED, 0xA0, 0xA0, 0x08, 0xEF, 0xA0, 0xA0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+      - [0xEB, 0x00, 0x00, 0x40, 0x40, 0x00, 0x00, 0x00]
+      - [0xED, 0xFF, 0xFF, 0xFF, 0xBA, 0x0A, 0xBF, 0x45, 0xFF, 0xFF, 0x54, 0xFB, 0xA0, 0xAB, 0xFF, 0xFF, 0xFF]
+      - [0xEF, 0x10, 0x0D, 0x04, 0x08, 0x3F, 0x1F]
+      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x13]
+      - [0xEF, 0x08]
+      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x00]
