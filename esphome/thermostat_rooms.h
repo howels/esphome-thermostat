@@ -18,6 +18,8 @@
 #include <cstdlib>
 #include <string>
 
+#include "thermostat_num.h"
+
 struct RoomScheduleSlot {
   std::string id;
   std::string name;
@@ -103,11 +105,18 @@ struct ThermostatRoom {
   }
 
   // Slot number. Initials collide, and the button font has no non-ASCII letters.
-  std::string schedule_button_label(int idx) const {
+  const char *schedule_button_label(int idx) const {
+    static const char *const labels[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
     if (idx < 0 || idx >= schedule_count || idx > 8)
       return "";
-    char buf[2] = {char('1' + idx), '\0'};
-    return buf;
+    return labels[idx];
+  }
+
+  // Colour of one mode button. The selected mode keeps its hue. The others are grey.
+  uint32_t mode_button_color(const char *want) const {
+    if (mode == want)
+      return mode_color();
+    return 0x455A64;
   }
 
   uint32_t schedule_color(int idx) const {
@@ -126,23 +135,23 @@ struct ThermostatRooms {
   bool last_parse_ok{true};
   std::string last_error;
 
-  static float to_float(const std::string &s) {
-    if (s.empty())
-      return NAN;
-    char *end = nullptr;
-    float v = strtof(s.c_str(), &end);
-    return end == s.c_str() ? NAN : v;
-  }
+  static float to_float(const std::string &s) { return thermostat_to_float(s); }
 
   // ASCII letter or digit from the button font. Anything else is "?".
-  static std::string initial_glyph(const std::string &name) {
+  static const char *initial_glyph(const std::string &name) {
+    static const char *const letters[] = {
+        "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+        "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"};
+    static const char *const digits[] = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"};
     if (name.empty())
       return "";
     unsigned char c = (unsigned char) name[0];
     if (c < 0x80) {
       char u = (char) toupper(c);
-      if ((u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9'))
-        return std::string(1, u);
+      if (u >= 'A' && u <= 'Z')
+        return letters[u - 'A'];
+      if (u >= '0' && u <= '9')
+        return digits[u - '0'];
     }
     return "?";
   }
@@ -315,6 +324,8 @@ struct ThermostatRooms {
   // Clears the list if nothing has arrived for max_age_ms. Returns true if it cleared.
   bool expire(uint32_t now_ms, uint32_t max_age_ms) {
     if (count > 0 && (uint32_t) (now_ms - stamp) > max_age_ms) {
+      for (int i = 0; i < count; i++)
+        room[i] = ThermostatRoom{};
       count = 0;
       return true;
     }
@@ -337,45 +348,52 @@ struct ThermostatRooms {
     return n;
   }
 
-  // Text colour for a room button: orange heating, blue cooling, grey off, white idle.
+  // Glyph colour. Heating and cooling keep their colour. Off and idle stay light;
+  // the button disc (grey, or none) carries that difference.
   static uint32_t color_for(const std::string &action) {
     if (action == "heating") return 0xFF9800;
     if (action == "cooling") return 0x2196F3;
-    if (action == "off") return 0x455A64;
-    return 0xFFFFFF;
+    return 0xECEFF1;
+  }
+
+  // Disc behind a room glyph. 0 means no disc. Off is opaque grey; heat and cool are tinted.
+  static uint32_t disc_fill(const std::string &action) {
+    if (action == "heating") return 0xFF9800;
+    if (action == "cooling") return 0x2196F3;
+    if (action == "off") return 0x78909C;
+    return 0;
+  }
+
+  static int disc_opa(const std::string &action) {
+    if (action == "off") return 255;
+    if (action == "heating" || action == "cooling") return 0x55;
+    return 0;
+  }
+
+  // Dial chip: 20% action colour, glyph in that colour, grey-blue when off.
+  static void chip_colors(const std::string &action, uint32_t &bg, uint32_t &fg) {
+    bg = 0xFFFFFF;
+    fg = 0xFFFFFF;
+    if (action == "heating") {
+      bg = fg = 0xFF9800;
+    } else if (action == "cooling") {
+      bg = fg = 0x2196F3;
+    } else if (action == "off") {
+      bg = 0x455A64;
+      fg = 0xB0BEC5;
+    }
   }
 
   // Glyph for a room button (0-based index): configured icon, or uppercase initial letter.
-  std::string button_label(int idx) const {
+  const char *button_label(int idx) const {
     if (idx < 0 || idx >= count)
       return "";
     const char *g = icon_for(room[idx].icon);
     if (g[0])
-      return std::string(g);
+      return g;
     if (!room[idx].name.empty())
       return initial_glyph(room[idx].name);
     return "";
-  }
-
-  // Condensed 1- or 2-line room summary for the main dial (icon/initial + rounded temp).
-  // 1-3 rooms on one line; 4 rooms as 2+2; 5-6 rooms as 3+2 or 3+3.
-  std::string main_summary() const {
-    if (count == 0)
-      return "";
-    int per_line = (count <= 3) ? count : (count == 4 ? 2 : 3);
-    std::string out;
-    char buf[16];
-    for (int i = 0; i < count; i++) {
-      if (i > 0)
-        out += (i == per_line) ? "\n" : "   ";
-      out += button_label(i);
-      if (std::isnan(room[i].temp))
-        snprintf(buf, sizeof(buf), " --");
-      else
-        snprintf(buf, sizeof(buf), " %.0f°", roundf(room[i].temp));
-      out += buf;
-    }
-    return out;
   }
 
   std::string summary() const {

@@ -150,6 +150,49 @@ color:
   blue: 0.027
   white: 0.0
 
+# #3C4146 nest track
+- id: track_grey
+  red: 0.235
+  green: 0.255
+  blue: 0.275
+  white: 0.0
+
+# Tweaked v3 track: 40% of the unchanged band hue mixed into #22262A.
+# Heat #FF6D00, cool #039BE5, heat or cool #F5C400, idle #9AA0A6.
+- id: track_heat
+  hex: 7A4219
+
+- id: track_cool
+  hex: 165575
+
+- id: track_both
+  hex: 766519
+
+- id: track_idle
+  hex: 52575C
+
+# #00E5FF focus ring on the amber perimeter pages
+- id: focus_cyan
+  red: 0.0
+  green: 0.898
+  blue: 1.0
+  white: 0.0
+
+# Setpoint band and the house-mode word. Hues unchanged.
+# Icon glyphs stay on the Material mode colours.
+- id: nest_heat
+  hex: FF6D00
+
+- id: nest_cool
+  hex: 039BE5
+
+- id: nest_both
+  hex: F5C400
+
+# Idle and off band on the room dial. The house dial uses graylight for Off.
+- id: nest_idle
+  hex: 9AA0A6
+
 - id: amber
   red: 1.000
   green: 0.757

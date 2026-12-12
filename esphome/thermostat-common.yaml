@@ -94,8 +94,10 @@ esphome:
   # so the blueprint device selector lists only this firmware.
   project:
     name: howels.thermostat
-    version: "1.5.0"
+    version: "1.6.0"
   includes:
+    - thermostat_num.h
+    - thermostat_dial.h
     - thermostat_rooms.h
     - thermostat_weather.h
   # Explicit automation so a hardware package can append its own on_boot.
@@ -267,15 +269,19 @@ sensor:
     attribute: current_temperature
     internal: true
     on_value:
-      - lvgl.arc.update:
-          id: current_temp_arc
-          value: !lambda 'return std::isnan(x) ? 120 : (int) lroundf(x * 10);'
       - script.execute: refresh_set_temp_ui
       - lvgl.label.update:
           id: current_temp_label
           text:
-            format: "%.1f°C"
+            format: "Now %.1f°"
             args: [ 'round(x * 10) / 10' ]
+      - lvgl.label.update:
+          id: mode_house_temp
+          text: !lambda |-
+            static char buf[16];
+            if (std::isnan(x)) return std::string("--");
+            snprintf(buf, sizeof(buf), "%.1f°", x);
+            return std::string(buf);
 
   ### HASS - HVAC CURRENT HUMIDITY
   - platform: homeassistant
@@ -373,11 +379,6 @@ font:
           "\U000F1A45", # mdi:heat-wave
           "\U000F0717", # mdi:snowflake
           "\U000F1A79", # mdi:sun-snowflake-variant
-          "\U000F0210", # mdi:fan
-          "\U000F171D", # mdi:fan-auto
-          "\U000F1472", # mdi:fan-speed-1
-          "\U000F1473", # mdi:fan-speed-2
-          "\U000F1474", # mdi:fan-speed-3
           "\U000F032A", # mdi:leaf
           "\U000F04B9", # mdi:sofa
           "\U000F0A70", # mdi:silverware-fork-knife
@@ -389,6 +390,8 @@ font:
           "\U000F09DF", # mdi:circle-small
           "\U000F0E03", # mdi:thermometer-chevron-up
           "\U000F0E02", # mdi:thermometer-chevron-down
+          "\U000F0737", # mdi:arrow-up-bold (forecast high)
+          "\U000F072E", # mdi:arrow-down-bold (forecast low)
           "\U000F0594", # mdi:weather-night (clear)
           "\U000F0590", # mdi:weather-cloudy (cloudy)
           "\U000F0898", # mdi:weather-hurricane (cyclone, tropical_cyclone)
@@ -414,9 +417,44 @@ font:
     size: 32
     bpp: 4
     extras:
-      # https://pictogrammers.github.io
+      # Dial chips use the room icons. The hub centre lines use the same face
+      # and draw a weather icon, the forecast arrows and the rain mark beside
+      # Roboto digits, so those stay on the stock bearings.
       - file: "fonts/materialdesignicons-webfont.ttf"
-        glyphs: *mdi_glyphs
+        glyphs: [
+          "\U000F050F", # mdi:thermometer
+          "\U000F02E3", # mdi:bed
+          "\U000F04DE", # mdi:stove
+          "\U000F1239", # mdi:desk
+          "\U000F09A0", # mdi:shower
+          "\U000F1061", # mdi:table-chair
+          "\U000F02DC", # mdi:home
+          "\U000F04CD", # mdi:stairs
+          "\U000F072A", # mdi:washing-machine
+          "\U000F06D9", # mdi:garage
+          "\U000F068F", # mdi:baby-carriage
+          "\U000F0438", # mdi:radiator
+          "\U000F04B9", # mdi:sofa
+          "\U000F0A70", # mdi:silverware-fork-knife
+          "\U000F0737", # mdi:arrow-up-bold (forecast high)
+          "\U000F072E", # mdi:arrow-down-bold (forecast low)
+          "\U000F0594", # mdi:weather-night
+          "\U000F0590", # mdi:weather-cloudy
+          "\U000F0898", # mdi:weather-hurricane
+          "\U000F0F30", # mdi:weather-hazy
+          "\U000F0591", # mdi:weather-fog
+          "\U000F12CB", # mdi:snowflake-melt
+          "\U000F0596", # mdi:weather-pouring
+          "\U000F0F33", # mdi:weather-partly-rainy
+          "\U000F0599", # mdi:weather-sunny
+          "\U000F0595", # mdi:weather-partly-cloudy
+          "\U000F0597", # mdi:weather-rainy
+          "\U000F0598", # mdi:weather-snowy
+          "\U000F0593", # mdi:weather-lightning
+          "\U000F067E", # mdi:weather-lightning-rainy
+          "\U000F059D", # mdi:weather-windy
+          "\U000F0592", # mdi:weather-hail
+          ]
 
   - file: 'gfonts://Roboto@400'
     glyphs: ' 0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ°.:/+-%–·?'
@@ -424,8 +462,11 @@ font:
     size: 48
     bpp: 4
     extras:
-      # https://pictogrammers.github.io
-      - file: "fonts/materialdesignicons-webfont.ttf"
+      # Menu buttons and the dial weather icon. The stock bearings sit about 4px
+      # above the centre of Roboto's 56px line. fonts/build_menu_font.py lowers
+      # each icon onto that centre. Digits and letters stay in Roboto.
+      # Add a codepoint to mdi_glyphs and rerun that script before building.
+      - file: "fonts/materialdesignicons-menu.ttf"
         glyphs: *mdi_glyphs
 
   - file: 'gfonts://Roboto@400'
@@ -433,32 +474,13 @@ font:
     id: roboto_huge
     size: 90
     bpp: 4
-    extras:
-      # https://pictogrammers.github.io
-      - file: "fonts/materialdesignicons-webfont.ttf"
-        glyphs: [
-          "\U000F171D", # mdi:fan-auto
-          "\U000F1472", # mdi:fan-speed-1
-          "\U000F1473", # mdi:fan-speed-2
-          "\U000F1474", # mdi:fan-speed-3
-          "\U000F0594", # mdi:weather-night (clear)
-          "\U000F0590", # mdi:weather-cloudy (cloudy)
-          "\U000F0898", # mdi:weather-hurricane (cyclone, tropical_cyclone)
-          "\U000F0F30", # mdi:weather-hazy (dust, dusty, haze, hazy)
-          "\U000F0591", # mdi:weather-fog (fog)
-          "\U000F12CB", # mdi:snowflake-melt (frost)
-          "\U000F0596", # mdi:weather-pouring (heavy_shower, heavy_showers, rain)
-          "\U000F0F33", # mdi:weather-partly-rainy (light_rain)
-                        # mdi:weather-light-showers (light_shower, light_showers)
-          "\U000F0599", # mdi:weather-sunny (mostly_sunny, sunny)
-          "\U000F0595", # mdi:weather-partly-cloudy (partly_cloudy)
-          "\U000F0597", # mdi:weather-rainy (shower, showers)
-          "\U000F0598", # mdi:weather-snowy (snow)
-          "\U000F0593", # mdi:weather-lightning
-          "\U000F067E", # mdi:weather-lightning-rainy (storm, storms)
-          "\U000F059D", # mdi:weather-windy (wind, windy)
-          "\U000F0592", # mdi:weather-hail
-          ]
+
+  # Room setpoint and house-mode temperature. The simulator draws these at 72px.
+  - file: 'gfonts://Roboto@400'
+    glyphs: ' -0123456789.°C'
+    id: roboto_room
+    size: 72
+    bpp: 4
 
 globals:
   # Page shown or being shown: 1 main, 2 menu, 3 mode, 6 rooms, 7 room,
@@ -548,85 +570,96 @@ lvgl:
       align: CENTER
       bg_opa: TRANSP
       shadow_opa: TRANSP
-      height: 50
-      width: 50
+      height: 56
+      width: 56
       radius: 50%
+      # LVGL's default pivot is the top-left. Scale from the centre so the
+      # focus ring stays around the icon and at one radius from the screen edge.
+      transform_pivot_x: 50%
+      transform_pivot_y: 50%
     - id: style_menu_button_label
       align: CENTER
-      y: 3
       text_font: roboto_med
+    - id: style_focus_amber
+      outline_width: 6
+      outline_color: amber
+      outline_opa: COVER
+      outline_pad: 7
+      transform_scale: 1.18
+    - id: style_focus_white
+      outline_width: 6
+      outline_color: white
+      outline_opa: COVER
+      outline_pad: 7
+      transform_scale: 1.18
+    - id: style_focus_cyan
+      outline_width: 6
+      outline_color: focus_cyan
+      outline_opa: COVER
+      outline_pad: 7
+      transform_scale: 1.18
 
   pages:
     ### GUI - THERMOSTAT
     - id: main_page
       widgets:
+        # 482px widget on the 480px glass: LVGL takes the outer edge of the
+        # stroke as half the widget, so the 38px stroke ends 1px past the
+        # glass and the extra 6px of width is toward the centre. Centreline
+        # radius is 222. The knob stays 36px and is centred on that line, so
+        # its outer edge meets the glass. Do not put size under main:; that
+        # part replaces the widget size and the arc stays in the top-left.
         - arc:
-            id: arc_bg
-            height: 468
-            width: 468
+            id: nest_track
+            width: 482
+            height: 482
             align: CENTER
-            arc_color: graylight
+            pad_all: 0
+            min_value: 0
+            max_value: 100
+            value: 0
+            start_angle: 135
+            end_angle: 45
+            adjustable: false
+            arc_width: 38
+            arc_rounded: true
+            arc_color: track_heat
             arc_opa: COVER
-            arc_width: 2
-            arc_rounded: false
-        - arc:
-            id: current_temp_arc
-            adjustable: true
-            state:
-              disabled: true
-            min_value: 120    # 12°C (* 10 because decimals not supported)
-            max_value: 340    # 34°C
-            height: 468
-            width: 468
-            align: CENTER
-            arc_color: graylight
-            arc_opa: COVER
-            arc_width: 2
-            arc_rounded: false
             indicator:
-              arc_color: graylight
-              arc_opa: COVER
-              arc_width: 2
-              arc_rounded: false
+              arc_width: 0
+              arc_opa: TRANSP
             knob:
-              bg_color: white
-            value: 230
-        - meter:
-            id: meter_ticks
-            height: 480
-            width: 480
+              bg_opa: TRANSP
+        - arc:
+            id: nest_band
+            width: 482
+            height: 482
             align: CENTER
-            bg_opa: TRANSP
-            border_width: 0
-            scales:
-              range_from: 120   # 12°C (* 10 because decimals not supported)
-              range_to: 340     # 34°C
-              ticks:
-                count: 89
-                length: 37
-                width: 3
-                color: graylight
-              indicators:
-                - line:
-                    id: set_temp_needle
-                    color: white
-                    width: 8
-                    length: -10
-                    value: 230
-                - arc:
-                    id: diff_temp_arc
-                    start_value: 120
-                    end_value: 230
-                    color: white
-                    width: 2
+            pad_all: 0
+            min_value: 0
+            max_value: 100
+            value: 100
+            start_angle: 135
+            end_angle: 135
+            adjustable: false
+            arc_opa: TRANSP
+            indicator:
+              arc_width: 38
+              arc_rounded: true
+              arc_color: nest_heat
+              arc_opa: COVER
+            knob:
+              bg_opa: TRANSP
         - obj:
-            id: mode_bg
-            height: 350
-            width: 350
-            radius: 175
+            id: nest_knob
+            width: 36
+            height: 36
+            radius: 18
             align: CENTER
-            border_width: 0
-            bg_color: black
+            bg_color: white
+            border_width: 3
+            border_color: black
+            pad_all: 0
         - roller:
             id: set_temp_roller
             state:
@@ -680,50 +713,190 @@ lvgl:
             align: CENTER
             x: 100
             y: -43
-            text: "°C"
+            text: "°"
         - label:
             id: mode_label
             align: CENTER
-            y: -100
-            text: "NESP"
+            y: -108
+            text_color: nest_heat
+            text: "Heat only"
         - label:
             id: weather_icon_label
             hidden: true
             align: CENTER
-            y: -100
-            text_font: roboto_huge
+            y: -108
+            text_font: roboto_med
             text: " "
         - label:
             id: weather_temp_label
             hidden: true
             align: CENTER
-            text_font: roboto_huge
+            y: -8
+            text_font: roboto_room
             text: " "
         - label:
             id: weather_forecast_label
             hidden: true
             align: CENTER
-            y: 70 
+            y: 56
             text: " "
         - label:
             id: weather_feels_like_label
             hidden: true
             align: CENTER
-            y: 130
+            y: 92
             text: " "
         - label:
             id: current_temp_label
             align: CENTER
-            y: 84
-            text: " "
-        - label:
-            id: main_rooms_label
-            align: CENTER
-            y: 138
-            width: 300
-            text_align: CENTER
+            y: 62
             text_color: graylight
-            text_line_space: 4
+            text: " "
+        # Large room chips, matching the simulator dial: 44px action disc and the
+        # rounded temperature under it. Positions are set from the room count.
+        - obj:
+            id: dial_chip_1
+            hidden: true
+            width: 44
+            height: 44
+            radius: 22
+            align: CENTER
+            bg_opa: TRANSP
+            border_width: 0
+            pad_all: 0
+            clickable: false
+            widgets:
+              - label:
+                  id: dial_chip_1_icon
+                  align: CENTER
+                  text_font: roboto_lg
+                  text: " "
+        - label:
+            id: dial_chip_1_temp
+            hidden: true
+            align: CENTER
+            text_font: roboto_reg
+            text_align: CENTER
+            text: " "
+        - obj:
+            id: dial_chip_2
+            hidden: true
+            width: 44
+            height: 44
+            radius: 22
+            align: CENTER
+            bg_opa: TRANSP
+            border_width: 0
+            pad_all: 0
+            clickable: false
+            widgets:
+              - label:
+                  id: dial_chip_2_icon
+                  align: CENTER
+                  text_font: roboto_lg
+                  text: " "
+        - label:
+            id: dial_chip_2_temp
+            hidden: true
+            align: CENTER
+            text_font: roboto_reg
+            text_align: CENTER
+            text: " "
+        - obj:
+            id: dial_chip_3
+            hidden: true
+            width: 44
+            height: 44
+            radius: 22
+            align: CENTER
+            bg_opa: TRANSP
+            border_width: 0
+            pad_all: 0
+            clickable: false
+            widgets:
+              - label:
+                  id: dial_chip_3_icon
+                  align: CENTER
+                  text_font: roboto_lg
+                  text: " "
+        - label:
+            id: dial_chip_3_temp
+            hidden: true
+            align: CENTER
+            text_font: roboto_reg
+            text_align: CENTER
+            text: " "
+        - obj:
+            id: dial_chip_4
+            hidden: true
+            width: 44
+            height: 44
+            radius: 22
+            align: CENTER
+            bg_opa: TRANSP
+            border_width: 0
+            pad_all: 0
+            clickable: false
+            widgets:
+              - label:
+                  id: dial_chip_4_icon
+                  align: CENTER
+                  text_font: roboto_lg
+                  text: " "
+        - label:
+            id: dial_chip_4_temp
+            hidden: true
+            align: CENTER
+            text_font: roboto_reg
+            text_align: CENTER
+            text: " "
+        - obj:
+            id: dial_chip_5
+            hidden: true
+            width: 44
+            height: 44
+            radius: 22
+            align: CENTER
+            bg_opa: TRANSP
+            border_width: 0
+            pad_all: 0
+            clickable: false
+            widgets:
+              - label:
+                  id: dial_chip_5_icon
+                  align: CENTER
+                  text_font: roboto_lg
+                  text: " "
+        - label:
+            id: dial_chip_5_temp
+            hidden: true
+            align: CENTER
+            text_font: roboto_reg
+            text_align: CENTER
+            text: " "
+        - obj:
+            id: dial_chip_6
+            hidden: true
+            width: 44
+            height: 44
+            radius: 22
+            align: CENTER
+            bg_opa: TRANSP
+            border_width: 0
+            pad_all: 0
+            clickable: false
+            widgets:
+              - label:
+                  id: dial_chip_6_icon
+                  align: CENTER
+                  text_font: roboto_lg
+                  text: " "
+        - label:
+            id: dial_chip_6_temp
+            hidden: true
+            align: CENTER
+            text_font: roboto_reg
+            text_align: CENTER
             text: " "
         # Invisible full-screen button. It is the only enabled widget on the main
         # page, so it always holds encoder focus there. A click opens the menu.
@@ -801,10 +974,10 @@ lvgl:
             state:
               disabled: true
             x: 0
-            y: -196
+            y: -180
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_amber
             widgets:
               - label:
                   styles: style_menu_button_label
@@ -822,11 +995,11 @@ lvgl:
             id: menu_mode_button
             state:
               disabled: true
-            x: 139
-            y: -139
+            x: 127
+            y: -127
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_amber
             widgets:
               - label:
                   id: menu_mode_button_label
@@ -845,11 +1018,11 @@ lvgl:
             id: menu_room_1_button
             state:
               disabled: true
-            x: 196
+            x: 180
             y: 0
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_amber
             widgets:
               - label:
                   id: menu_room_1_label
@@ -871,11 +1044,11 @@ lvgl:
             id: menu_room_2_button
             state:
               disabled: true
-            x: 139
-            y: 139
+            x: 127
+            y: 127
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_amber
             widgets:
               - label:
                   id: menu_room_2_label
@@ -898,10 +1071,10 @@ lvgl:
             state:
               disabled: true
             x: 0
-            y: 196
+            y: 180
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_amber
             widgets:
               - label:
                   id: menu_room_3_label
@@ -923,11 +1096,11 @@ lvgl:
             id: menu_room_4_button
             state:
               disabled: true
-            x: -139
-            y: 139
+            x: -127
+            y: 127
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_amber
             widgets:
               - label:
                   id: menu_room_4_label
@@ -949,11 +1122,11 @@ lvgl:
             id: menu_room_5_button
             state:
               disabled: true
-            x: -196
+            x: -180
             y: 0
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_amber
             widgets:
               - label:
                   id: menu_room_5_label
@@ -975,11 +1148,11 @@ lvgl:
             id: menu_room_6_button
             state:
               disabled: true
-            x: -139
-            y: -139
+            x: -127
+            y: -127
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_amber
             widgets:
               - label:
                   id: menu_room_6_label
@@ -1002,11 +1175,28 @@ lvgl:
     - id: mode_page
       widgets:
         - label:
+            id: mode_house_kicker
+            align: CENTER
+            y: -86
+            width: 270
+            text_font: roboto_reg
+            text_color: amber
+            text_align: CENTER
+            text: "House mode"
+        - label:
+            id: mode_house_temp
+            align: CENTER
+            y: -16
+            width: 270
+            text_font: roboto_room
+            text_align: CENTER
+            text: "--"
+        - label:
             id: selected_mode_label
             align: CENTER
-            y: 0
+            y: 52
             width: 270
-            text_font: roboto_med
+            text_font: roboto_lg
             text_align: CENTER
             text: "Back"
         - button:
@@ -1014,10 +1204,10 @@ lvgl:
             state:
               disabled: true
             x: 0
-            y: -196
+            y: -180
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_amber
             widgets:
               - label:
                   styles: style_menu_button_label
@@ -1036,11 +1226,11 @@ lvgl:
             id: mode_off_button
             state:
               disabled: true
-            x: 186
-            y: -61
+            x: 171
+            y: -56
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_amber
             widgets:
               - label:
                   styles: style_menu_button_label
@@ -1064,11 +1254,11 @@ lvgl:
             id: mode_heat_button
             state:
               disabled: true
-            x: 115
-            y: 159
+            x: 105
+            y: 146
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_amber
             widgets:
               - label:
                   styles: style_menu_button_label
@@ -1076,7 +1266,7 @@ lvgl:
             on_focus:
               - lvgl.label.update:
                   id: selected_mode_label
-                  text: "Heat\nonly"
+                  text: "Heat only"
             on_long_press:
               - logger.log: "ui: long_press mode_heat_button"
               - script.execute: goto_main_page
@@ -1092,11 +1282,11 @@ lvgl:
             id: mode_cool_button
             state:
               disabled: true
-            x: -115
-            y: 159
+            x: -105
+            y: 146
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_amber
             widgets:
               - label:
                   styles: style_menu_button_label
@@ -1104,7 +1294,7 @@ lvgl:
             on_focus:
               - lvgl.label.update:
                   id: selected_mode_label
-                  text: "Cool\nonly"
+                  text: "Cool only"
             on_long_press:
               - logger.log: "ui: long_press mode_cool_button"
               - script.execute: goto_main_page
@@ -1120,11 +1310,11 @@ lvgl:
             id: mode_heat_cool_button
             state:
               disabled: true
-            x: -186
-            y: -61
+            x: -171
+            y: -56
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_amber
             widgets:
               - label:
                   styles: style_menu_button_label
@@ -1132,7 +1322,7 @@ lvgl:
             on_focus:
               - lvgl.label.update:
                   id: selected_mode_label
-                  text: "Heat or\ncool"
+                  text: "Heat or cool"
             on_long_press:
               - logger.log: "ui: long_press mode_heat_cool_button"
               - script.execute: goto_main_page
@@ -1196,17 +1386,17 @@ lvgl:
             state:
               disabled: true
             x: 0
-            y: -210
+            y: -180
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_white
             widgets:
               - label:
                   styles: style_menu_button_label
                   text: "\U000F004D"
             on_focus:
               - lambda: 'id(rooms_focus) = 0;'
-              - script.execute: refresh_rooms_ui
+              - script.execute: refresh_rooms_focus
             on_long_press:
               - logger.log: "ui: long_press rooms_back_button"
               - script.execute: goto_main_page
@@ -1217,11 +1407,11 @@ lvgl:
             id: room_1_button
             state:
               disabled: true
-            x: 105
-            y: -182
+            x: 90
+            y: -156
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_white
             widgets:
               - label:
                   id: room_1_button_label
@@ -1229,7 +1419,7 @@ lvgl:
                   text: " "
             on_focus:
               - lambda: 'id(rooms_focus) = 1;'
-              - script.execute: refresh_rooms_ui
+              - script.execute: refresh_rooms_focus
             on_long_press:
               - logger.log: "ui: long_press room_1_button"
               - script.execute: goto_main_page
@@ -1243,11 +1433,11 @@ lvgl:
             id: room_2_button
             state:
               disabled: true
-            x: 182
-            y: -105
+            x: 156
+            y: -90
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_white
             widgets:
               - label:
                   id: room_2_button_label
@@ -1255,7 +1445,7 @@ lvgl:
                   text: " "
             on_focus:
               - lambda: 'id(rooms_focus) = 2;'
-              - script.execute: refresh_rooms_ui
+              - script.execute: refresh_rooms_focus
             on_long_press:
               - logger.log: "ui: long_press room_2_button"
               - script.execute: goto_main_page
@@ -1269,11 +1459,11 @@ lvgl:
             id: room_3_button
             state:
               disabled: true
-            x: 210
+            x: 180
             y: 0
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_white
             widgets:
               - label:
                   id: room_3_button_label
@@ -1281,7 +1471,7 @@ lvgl:
                   text: " "
             on_focus:
               - lambda: 'id(rooms_focus) = 3;'
-              - script.execute: refresh_rooms_ui
+              - script.execute: refresh_rooms_focus
             on_long_press:
               - logger.log: "ui: long_press room_3_button"
               - script.execute: goto_main_page
@@ -1295,11 +1485,11 @@ lvgl:
             id: room_4_button
             state:
               disabled: true
-            x: 182
-            y: 105
+            x: 156
+            y: 90
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_white
             widgets:
               - label:
                   id: room_4_button_label
@@ -1307,7 +1497,7 @@ lvgl:
                   text: " "
             on_focus:
               - lambda: 'id(rooms_focus) = 4;'
-              - script.execute: refresh_rooms_ui
+              - script.execute: refresh_rooms_focus
             on_long_press:
               - logger.log: "ui: long_press room_4_button"
               - script.execute: goto_main_page
@@ -1321,11 +1511,11 @@ lvgl:
             id: room_5_button
             state:
               disabled: true
-            x: 105
-            y: 182
+            x: 90
+            y: 156
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_white
             widgets:
               - label:
                   id: room_5_button_label
@@ -1333,7 +1523,7 @@ lvgl:
                   text: " "
             on_focus:
               - lambda: 'id(rooms_focus) = 5;'
-              - script.execute: refresh_rooms_ui
+              - script.execute: refresh_rooms_focus
             on_long_press:
               - logger.log: "ui: long_press room_5_button"
               - script.execute: goto_main_page
@@ -1348,10 +1538,10 @@ lvgl:
             state:
               disabled: true
             x: 0
-            y: 210
+            y: 180
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_white
             widgets:
               - label:
                   id: room_6_button_label
@@ -1359,7 +1549,7 @@ lvgl:
                   text: " "
             on_focus:
               - lambda: 'id(rooms_focus) = 6;'
-              - script.execute: refresh_rooms_ui
+              - script.execute: refresh_rooms_focus
             on_long_press:
               - logger.log: "ui: long_press room_6_button"
               - script.execute: goto_main_page
@@ -1374,27 +1564,79 @@ lvgl:
     # Rotate to change the room target. Click opens the room hub.
     - id: room_page
       widgets:
+        - arc:
+            id: room_track
+            width: 482
+            height: 482
+            align: CENTER
+            pad_all: 0
+            min_value: 0
+            max_value: 100
+            value: 0
+            start_angle: 135
+            end_angle: 45
+            adjustable: false
+            arc_width: 38
+            arc_rounded: true
+            arc_color: track_heat
+            arc_opa: COVER
+            indicator:
+              arc_width: 0
+              arc_opa: TRANSP
+            knob:
+              bg_opa: TRANSP
+        - arc:
+            id: room_band
+            width: 482
+            height: 482
+            align: CENTER
+            pad_all: 0
+            min_value: 0
+            max_value: 100
+            value: 100
+            start_angle: 135
+            end_angle: 135
+            adjustable: false
+            arc_opa: TRANSP
+            indicator:
+              arc_width: 38
+              arc_rounded: true
+              arc_color: nest_heat
+              arc_opa: COVER
+            knob:
+              bg_opa: TRANSP
+        - obj:
+            id: room_knob
+            width: 36
+            height: 36
+            radius: 18
+            align: CENTER
+            bg_color: white
+            border_width: 3
+            border_color: black
+            pad_all: 0
         - label:
             id: room_name_label
             align: CENTER
-            y: -124
+            y: -78
             text_font: roboto_med
             text: " "
         - label:
             id: room_temp_label
             align: CENTER
-            y: -78
+            y: -36
+            text_color: graylight
             text: " "
         - label:
             id: room_target_label
             align: CENTER
-            y: 0
-            text_font: roboto_huge
+            y: 28
+            text_font: roboto_room
             text: " "
         - label:
             id: room_control_label
             align: CENTER
-            y: 86
+            y: 92
             width: 300
             height: 38
             text_font: roboto_lg
@@ -1409,7 +1651,7 @@ lvgl:
         - label:
             id: room_outside_label
             align: CENTER
-            y: 172
+            y: 160
             text_align: CENTER
             text_color: graylight
             text: " "
@@ -1440,13 +1682,20 @@ lvgl:
       widgets:
         - arc:
             id: room_hub_ring
-            height: 468
-            width: 468
+            height: 469
+            width: 469
             align: CENTER
             arc_color: amber
             arc_opa: COVER
             arc_width: 3
             arc_rounded: false
+            # LVGL's default arc leaves a gap at the bottom. 0 to 360 is a full circle.
+            start_angle: 0
+            end_angle: 360
+            value: 0
+            indicator:
+              arc_opa: TRANSP
+              arc_width: 0
         - label:
             id: room_hub_kicker
             align: CENTER
@@ -1494,17 +1743,17 @@ lvgl:
             state:
               disabled: true
             x: 0
-            y: -196
+            y: -180
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_cyan
             widgets:
               - label:
                   styles: style_menu_button_label
                   text: "\U000F004D"
             on_focus:
               - lambda: 'id(room_hub_focus) = 0;'
-              - script.execute: refresh_room_menus
+              - script.execute: refresh_room_hub_focus
             on_long_press:
               - logger.log: "ui: long_press room_hub_back_button"
               - script.execute: goto_main_page
@@ -1515,11 +1764,11 @@ lvgl:
             id: room_hub_temp_button
             state:
               disabled: true
-            x: 196
+            x: 180
             y: 0
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_cyan
             widgets:
               - label:
                   id: room_hub_temp_icon
@@ -1527,7 +1776,7 @@ lvgl:
                   text: "\U000F0504"
             on_focus:
               - lambda: 'id(room_hub_focus) = 1;'
-              - script.execute: refresh_room_menus
+              - script.execute: refresh_room_hub_focus
             on_long_press:
               - logger.log: "ui: long_press room_hub_temp_button"
               - script.execute: goto_main_page
@@ -1539,10 +1788,10 @@ lvgl:
             state:
               disabled: true
             x: 0
-            y: 196
+            y: 180
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_cyan
             widgets:
               - label:
                   id: room_hub_mode_icon
@@ -1550,7 +1799,7 @@ lvgl:
                   text: "\U000F0238"
             on_focus:
               - lambda: 'id(room_hub_focus) = 2;'
-              - script.execute: refresh_room_menus
+              - script.execute: refresh_room_hub_focus
             on_long_press:
               - logger.log: "ui: long_press room_hub_mode_button"
               - script.execute: goto_main_page
@@ -1561,11 +1810,11 @@ lvgl:
             id: room_hub_sched_button
             state:
               disabled: true
-            x: -196
+            x: -180
             y: 0
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_cyan
             widgets:
               - label:
                   id: room_hub_sched_icon
@@ -1573,7 +1822,7 @@ lvgl:
                   text: "\U000F00ED"
             on_focus:
               - lambda: 'id(room_hub_focus) = 3;'
-              - script.execute: refresh_room_menus
+              - script.execute: refresh_room_hub_focus
             on_long_press:
               - logger.log: "ui: long_press room_hub_sched_button"
               - script.execute: goto_main_page
@@ -1587,17 +1836,23 @@ lvgl:
       widgets:
         - arc:
             id: room_mode_ring
-            height: 468
-            width: 468
+            height: 469
+            width: 469
             align: CENTER
             arc_color: amber
             arc_opa: COVER
             arc_width: 3
             arc_rounded: false
+            start_angle: 0
+            end_angle: 360
+            value: 0
+            indicator:
+              arc_opa: TRANSP
+              arc_width: 0
         - label:
             id: room_mode_kicker
             align: CENTER
-            y: -120
+            y: -108
             width: 280
             height: 28
             text_font: roboto_reg
@@ -1640,10 +1895,10 @@ lvgl:
             state:
               disabled: true
             x: 0
-            y: -196
+            y: -180
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_cyan
             widgets:
               - label:
                   styles: style_menu_button_label
@@ -1662,11 +1917,11 @@ lvgl:
             id: room_mode_off_button
             state:
               disabled: true
-            x: 186
-            y: -61
+            x: 171
+            y: -56
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_cyan
             widgets:
               - label:
                   styles: style_menu_button_label
@@ -1686,11 +1941,11 @@ lvgl:
             id: room_mode_heat_button
             state:
               disabled: true
-            x: 115
-            y: 159
+            x: 105
+            y: 146
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_cyan
             widgets:
               - label:
                   styles: style_menu_button_label
@@ -1698,7 +1953,7 @@ lvgl:
             on_focus:
               - lvgl.label.update:
                   id: room_mode_label
-                  text: "Heat\nonly"
+                  text: "Heat only"
             on_long_press:
               - logger.log: "ui: long_press room_mode_heat_button"
               - script.execute: goto_main_page
@@ -1710,11 +1965,11 @@ lvgl:
             id: room_mode_cool_button
             state:
               disabled: true
-            x: -115
-            y: 159
+            x: -105
+            y: 146
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_cyan
             widgets:
               - label:
                   styles: style_menu_button_label
@@ -1722,7 +1977,7 @@ lvgl:
             on_focus:
               - lvgl.label.update:
                   id: room_mode_label
-                  text: "Cool\nonly"
+                  text: "Cool only"
             on_long_press:
               - logger.log: "ui: long_press room_mode_cool_button"
               - script.execute: goto_main_page
@@ -1734,11 +1989,11 @@ lvgl:
             id: room_mode_heat_cool_button
             state:
               disabled: true
-            x: -186
-            y: -61
+            x: -171
+            y: -56
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_cyan
             widgets:
               - label:
                   styles: style_menu_button_label
@@ -1746,7 +2001,7 @@ lvgl:
             on_focus:
               - lvgl.label.update:
                   id: room_mode_label
-                  text: "Heat or\ncool"
+                  text: "Heat or cool"
             on_long_press:
               - logger.log: "ui: long_press room_mode_heat_cool_button"
               - script.execute: goto_main_page
@@ -1761,13 +2016,19 @@ lvgl:
       widgets:
         - arc:
             id: room_sched_ring
-            height: 468
-            width: 468
+            height: 469
+            width: 469
             align: CENTER
             arc_color: amber
             arc_opa: COVER
             arc_width: 3
             arc_rounded: false
+            start_angle: 0
+            end_angle: 360
+            value: 0
+            indicator:
+              arc_opa: TRANSP
+              arc_width: 0
         - label:
             id: room_sched_kicker
             align: CENTER
@@ -1815,17 +2076,17 @@ lvgl:
             state:
               disabled: true
             x: 0
-            y: -196
+            y: -180
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_cyan
             widgets:
               - label:
                   styles: style_menu_button_label
                   text: "\U000F004D"
             on_focus:
               - lambda: 'id(room_sched_focus) = 0;'
-              - script.execute: refresh_room_menus
+              - script.execute: refresh_room_sched_focus
             on_long_press:
               - logger.log: "ui: long_press room_sched_back_button"
               - script.execute: goto_main_page
@@ -1836,11 +2097,11 @@ lvgl:
             id: room_sched_manual_button
             state:
               disabled: true
-            x: 139
-            y: -139
+            x: 127
+            y: -127
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_cyan
             widgets:
               - label:
                   id: room_sched_manual_icon
@@ -1848,23 +2109,22 @@ lvgl:
                   text: "\U000F0425"
             on_focus:
               - lambda: 'id(room_sched_focus) = 1;'
-              - script.execute: refresh_room_menus
+              - script.execute: refresh_room_sched_focus
             on_long_press:
               - logger.log: "ui: long_press room_sched_manual_button"
               - script.execute: goto_main_page
             on_short_click:
               - logger.log: "ui: short_click room_sched_manual_button"
-              - lambda: 'id(room_sched_focus) = 1;'
               - script.execute: apply_room_schedule
         - button:
             id: room_sched_1_button
             state:
               disabled: true
-            x: 196
+            x: 180
             y: 0
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_cyan
             widgets:
               - label:
                   id: room_sched_1_label
@@ -1872,23 +2132,22 @@ lvgl:
                   text: " "
             on_focus:
               - lambda: 'id(room_sched_focus) = 2;'
-              - script.execute: refresh_room_menus
+              - script.execute: refresh_room_sched_focus
             on_long_press:
               - logger.log: "ui: long_press room_sched_1_button"
               - script.execute: goto_main_page
             on_short_click:
               - logger.log: "ui: short_click room_sched_1_button"
-              - lambda: 'id(room_sched_focus) = 2;'
               - script.execute: apply_room_schedule
         - button:
             id: room_sched_2_button
             state:
               disabled: true
-            x: 139
-            y: 139
+            x: 127
+            y: 127
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_cyan
             widgets:
               - label:
                   id: room_sched_2_label
@@ -1896,23 +2155,22 @@ lvgl:
                   text: " "
             on_focus:
               - lambda: 'id(room_sched_focus) = 3;'
-              - script.execute: refresh_room_menus
+              - script.execute: refresh_room_sched_focus
             on_long_press:
               - logger.log: "ui: long_press room_sched_2_button"
               - script.execute: goto_main_page
             on_short_click:
               - logger.log: "ui: short_click room_sched_2_button"
-              - lambda: 'id(room_sched_focus) = 3;'
               - script.execute: apply_room_schedule
         - button:
             id: room_sched_3_button
             state:
               disabled: true
             x: 0
-            y: 196
+            y: 180
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_cyan
             widgets:
               - label:
                   id: room_sched_3_label
@@ -1920,23 +2178,22 @@ lvgl:
                   text: " "
             on_focus:
               - lambda: 'id(room_sched_focus) = 4;'
-              - script.execute: refresh_room_menus
+              - script.execute: refresh_room_sched_focus
             on_long_press:
               - logger.log: "ui: long_press room_sched_3_button"
               - script.execute: goto_main_page
             on_short_click:
               - logger.log: "ui: short_click room_sched_3_button"
-              - lambda: 'id(room_sched_focus) = 4;'
               - script.execute: apply_room_schedule
         - button:
             id: room_sched_4_button
             state:
               disabled: true
-            x: -139
-            y: 139
+            x: -127
+            y: 127
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_cyan
             widgets:
               - label:
                   id: room_sched_4_label
@@ -1944,23 +2201,22 @@ lvgl:
                   text: " "
             on_focus:
               - lambda: 'id(room_sched_focus) = 5;'
-              - script.execute: refresh_room_menus
+              - script.execute: refresh_room_sched_focus
             on_long_press:
               - logger.log: "ui: long_press room_sched_4_button"
               - script.execute: goto_main_page
             on_short_click:
               - logger.log: "ui: short_click room_sched_4_button"
-              - lambda: 'id(room_sched_focus) = 5;'
               - script.execute: apply_room_schedule
         - button:
             id: room_sched_5_button
             state:
               disabled: true
-            x: -196
+            x: -180
             y: 0
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_cyan
             widgets:
               - label:
                   id: room_sched_5_label
@@ -1968,23 +2224,22 @@ lvgl:
                   text: " "
             on_focus:
               - lambda: 'id(room_sched_focus) = 6;'
-              - script.execute: refresh_room_menus
+              - script.execute: refresh_room_sched_focus
             on_long_press:
               - logger.log: "ui: long_press room_sched_5_button"
               - script.execute: goto_main_page
             on_short_click:
               - logger.log: "ui: short_click room_sched_5_button"
-              - lambda: 'id(room_sched_focus) = 6;'
               - script.execute: apply_room_schedule
         - button:
             id: room_sched_6_button
             state:
               disabled: true
-            x: -139
-            y: -139
+            x: -127
+            y: -127
             styles: style_menu_button
             focus_key:
-              outline_width: 3
+              styles: style_focus_cyan
             widgets:
               - label:
                   id: room_sched_6_label
@@ -1992,30 +2247,34 @@ lvgl:
                   text: " "
             on_focus:
               - lambda: 'id(room_sched_focus) = 7;'
-              - script.execute: refresh_room_menus
+              - script.execute: refresh_room_sched_focus
             on_long_press:
               - logger.log: "ui: long_press room_sched_6_button"
               - script.execute: goto_main_page
             on_short_click:
               - logger.log: "ui: short_click room_sched_6_button"
-              - lambda: 'id(room_sched_focus) = 7;'
               - script.execute: apply_room_schedule
 
 interval:
   # Drop the room list if HA has not sent one for rooms_max_age.
+  # Redraw only when a list actually expires. A quiet tick leaves the display alone.
   - interval: 30s
     then:
-      - lambda: |-
-          if (thermostat_rooms.expire(millis(), ${rooms_max_age})) {
-            id(rooms_summary).publish_state(thermostat_rooms.summary());
-            id(controller_automation).publish_state("none");
-            ESP_LOGW("rooms", "room list expired, no update from Home Assistant");
-          }
-      - script.execute: refresh_rooms_ui
-      - lambda: |-
-          if (thermostat_weather.expire(millis(), ${rooms_max_age}))
-            ESP_LOGW("weather", "weather expired, no update from Home Assistant");
-      - script.execute: refresh_weather_ui
+      - if:
+          condition:
+            lambda: 'return thermostat_rooms.expire(millis(), ${rooms_max_age});'
+          then:
+            - lambda: |-
+                id(rooms_summary).publish_state(thermostat_rooms.summary());
+                id(controller_automation).publish_state("none");
+                ESP_LOGW("rooms", "room list expired, no update from Home Assistant");
+            - script.execute: refresh_rooms_ui
+      - if:
+          condition:
+            lambda: 'return thermostat_weather.expire(millis(), ${rooms_max_age});'
+          then:
+            - lambda: 'ESP_LOGW("weather", "weather expired, no update from Home Assistant");'
+            - script.execute: refresh_weather_ui
 
 script:
   - id: vibrate
@@ -2258,6 +2517,18 @@ script:
                             then:
                               - lvgl.widget.enable: room_sched_6_button
                         - lvgl.widget.focus: room_sched_back_button
+                  # lv_group_focus_obj marks the widget focused, but the selection
+                  # ring is LV_STATE_FOCUS_KEY. That state is added only while an
+                  # encoder is the active input device, so a menu opened from code
+                  # shows no ring until the first turn. Apply it to the widget the
+                  # group actually focused. The dial and the room page use a
+                  # full-screen button and have no ring.
+                  - lambda: |-
+                      if (id(cur_page) == 1 || id(cur_page) == 7) return;
+                      lv_group_t *group = lv_obj_get_group(id(menu_back_button));
+                      if (group == nullptr) return;
+                      lv_obj_t *focused = lv_group_get_focused(group);
+                      if (focused != nullptr) lv_obj_add_state(focused, LV_STATE_FOCUS_KEY);
                   - lambda: 'id(ui_page) = id(cur_page);'
                   - logger.log:
                       format: "ui: unlocked (ui_page=%d)"
@@ -2420,111 +2691,9 @@ script:
       - delay: ${page_settle}
       - script.execute: ui_unlock
 
-  # --- rooms -------------------------------------------------------------------
-  # thermostat_rooms (thermostat_rooms.h) holds the list from HA. Button
-  # initials, the label beside the ring and the room page all redraw from it.
-  # Buttons beyond the number of rooms draw nothing and stay disabled.
-  - id: refresh_rooms_ui
+  # Centre text for the focused ring item. Glyphs and discs stay put.
+  - id: refresh_rooms_focus
     then:
-      - lvgl.label.update:
-          id: room_1_button_label
-          text: !lambda 'return thermostat_rooms.button_label(0);'
-      - lvgl.widget.update:
-          id: room_1_button_label
-          text_color: !lambda |-
-            if (thermostat_rooms.count < 1) return lv_color_white();
-            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[0].action));
-      - lvgl.label.update:
-          id: menu_room_1_label
-          text: !lambda 'return thermostat_rooms.button_label(0);'
-      - lvgl.widget.update:
-          id: menu_room_1_label
-          text_color: !lambda |-
-            if (thermostat_rooms.count < 1) return lv_color_white();
-            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[0].action));
-      - lvgl.label.update:
-          id: room_2_button_label
-          text: !lambda 'return thermostat_rooms.button_label(1);'
-      - lvgl.widget.update:
-          id: room_2_button_label
-          text_color: !lambda |-
-            if (thermostat_rooms.count < 2) return lv_color_white();
-            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[1].action));
-      - lvgl.label.update:
-          id: menu_room_2_label
-          text: !lambda 'return thermostat_rooms.button_label(1);'
-      - lvgl.widget.update:
-          id: menu_room_2_label
-          text_color: !lambda |-
-            if (thermostat_rooms.count < 2) return lv_color_white();
-            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[1].action));
-      - lvgl.label.update:
-          id: room_3_button_label
-          text: !lambda 'return thermostat_rooms.button_label(2);'
-      - lvgl.widget.update:
-          id: room_3_button_label
-          text_color: !lambda |-
-            if (thermostat_rooms.count < 3) return lv_color_white();
-            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[2].action));
-      - lvgl.label.update:
-          id: menu_room_3_label
-          text: !lambda 'return thermostat_rooms.button_label(2);'
-      - lvgl.widget.update:
-          id: menu_room_3_label
-          text_color: !lambda |-
-            if (thermostat_rooms.count < 3) return lv_color_white();
-            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[2].action));
-      - lvgl.label.update:
-          id: room_4_button_label
-          text: !lambda 'return thermostat_rooms.button_label(3);'
-      - lvgl.widget.update:
-          id: room_4_button_label
-          text_color: !lambda |-
-            if (thermostat_rooms.count < 4) return lv_color_white();
-            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[3].action));
-      - lvgl.label.update:
-          id: menu_room_4_label
-          text: !lambda 'return thermostat_rooms.button_label(3);'
-      - lvgl.widget.update:
-          id: menu_room_4_label
-          text_color: !lambda |-
-            if (thermostat_rooms.count < 4) return lv_color_white();
-            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[3].action));
-      - lvgl.label.update:
-          id: room_5_button_label
-          text: !lambda 'return thermostat_rooms.button_label(4);'
-      - lvgl.widget.update:
-          id: room_5_button_label
-          text_color: !lambda |-
-            if (thermostat_rooms.count < 5) return lv_color_white();
-            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[4].action));
-      - lvgl.label.update:
-          id: menu_room_5_label
-          text: !lambda 'return thermostat_rooms.button_label(4);'
-      - lvgl.widget.update:
-          id: menu_room_5_label
-          text_color: !lambda |-
-            if (thermostat_rooms.count < 5) return lv_color_white();
-            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[4].action));
-      - lvgl.label.update:
-          id: room_6_button_label
-          text: !lambda 'return thermostat_rooms.button_label(5);'
-      - lvgl.widget.update:
-          id: room_6_button_label
-          text_color: !lambda |-
-            if (thermostat_rooms.count < 6) return lv_color_white();
-            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[5].action));
-      - lvgl.label.update:
-          id: menu_room_6_label
-          text: !lambda 'return thermostat_rooms.button_label(5);'
-      - lvgl.widget.update:
-          id: menu_room_6_label
-          text_color: !lambda |-
-            if (thermostat_rooms.count < 6) return lv_color_white();
-            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[5].action));
-      - lvgl.label.update:
-          id: main_rooms_label
-          text: !lambda 'return thermostat_rooms.main_summary();'
       - lvgl.label.update:
           id: rooms_title_label
           text: !lambda |-
@@ -2562,6 +2731,259 @@ script:
             if (std::isnan(r.target)) return std::string(a);
             snprintf(buf, sizeof(buf), "Set %.1f°  %s", r.target, a);
             return std::string(buf);
+
+  - id: refresh_room_hub_focus
+    then:
+      - lvgl.label.update:
+          id: room_hub_focus_label
+          text: !lambda |-
+            int f = id(room_hub_focus);
+            if (f == 1) return std::string("Temperature");
+            if (f == 2) return std::string("Mode");
+            if (f == 3) return std::string("Schedule");
+            return std::string("Back");
+      - lvgl.label.update:
+          id: room_hub_detail_label
+          text: !lambda |-
+            int s = id(sel_room);
+            int f = id(room_hub_focus);
+            if (s < 1 || s > thermostat_rooms.count) return std::string("");
+            const ThermostatRoom &r = thermostat_rooms.room[s - 1];
+            if (f == 0) return std::string("Main menu");
+            if (f == 1) {
+              static char buf[24];
+              float t = id(room_set_pending) ? id(room_set_target) : r.target;
+              if (std::isnan(t)) return std::string("Set --");
+              snprintf(buf, sizeof(buf), "Set %.1f°", t);
+              return std::string(buf);
+            }
+            if (f == 2) return std::string(r.mode_effect());
+            if (f == 3 && r.schedules_omitted > 0) {
+              static char buf[32];
+              snprintf(buf, sizeof(buf), "%d more not listed", r.schedules_omitted);
+              return std::string(buf);
+            }
+            return r.control_line();
+
+  - id: refresh_room_sched_focus
+    then:
+      - lvgl.label.update:
+          id: room_sched_focus_label
+          text: !lambda |-
+            int s = id(sel_room);
+            int f = id(room_sched_focus);
+            if (f <= 0) return std::string("Back");
+            if (f == 1) return std::string("Clear schedule");
+            if (s < 1 || s > thermostat_rooms.count) return std::string("");
+            int i = f - 2;
+            const ThermostatRoom &r = thermostat_rooms.room[s - 1];
+            if (i < 0 || i >= r.schedule_count) return std::string("");
+            return r.schedules[i].name;
+      - lvgl.label.update:
+          id: room_sched_detail_label
+          text: !lambda |-
+            int s = id(sel_room);
+            int f = id(room_sched_focus);
+            if (f <= 0) return std::string("Room menu");
+            if (s < 1 || s > thermostat_rooms.count) return std::string("");
+            const ThermostatRoom &r = thermostat_rooms.room[s - 1];
+            if (f == 1) {
+              if (r.schedule_count == 0 && r.schedule.empty())
+                return std::string("Already manual");
+              return std::string("Removes the schedule");
+            }
+            int i = f - 2;
+            if (i < 0 || i >= r.schedule_count) return std::string("");
+            if (r.schedules[i].active && !r.schedule.empty()) return std::string("In effect");
+            if (r.schedules[i].active && r.hold) return std::string("Held");
+            return std::string("Select");
+
+  # --- rooms -------------------------------------------------------------------
+  # thermostat_rooms (thermostat_rooms.h) holds the list from HA. Button
+  # initials, the label beside the ring and the room page all redraw from it.
+  # Buttons beyond the number of rooms draw nothing and stay disabled.
+  - id: refresh_rooms_ui
+    then:
+      - lambda: |-
+          auto disc = [](lv_obj_t *btn, int idx) {
+            if (idx < 0 || idx >= thermostat_rooms.count) {
+              lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, LV_PART_MAIN);
+              return;
+            }
+            const std::string &a = thermostat_rooms.room[idx].action;
+            int opa = ThermostatRooms::disc_opa(a);
+            if (opa == 0) {
+              lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, LV_PART_MAIN);
+              return;
+            }
+            lv_obj_set_style_bg_color(btn, lv_color_hex(ThermostatRooms::disc_fill(a)), LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(btn, (lv_opa_t) opa, LV_PART_MAIN);
+          };
+          disc(id(room_1_button), 0);
+          disc(id(menu_room_1_button), 0);
+          disc(id(room_2_button), 1);
+          disc(id(menu_room_2_button), 1);
+          disc(id(room_3_button), 2);
+          disc(id(menu_room_3_button), 2);
+          disc(id(room_4_button), 3);
+          disc(id(menu_room_4_button), 3);
+          disc(id(room_5_button), 4);
+          disc(id(menu_room_5_button), 4);
+          disc(id(room_6_button), 5);
+          disc(id(menu_room_6_button), 5);
+          // Dial chips match the simulator: 44px disc at 20% action colour,
+          // glyph in the action colour (grey-blue when off), temperature under it.
+          // The block is centred at y = 150. One to three rooms are one row.
+          // Four rooms are a centred 2×2. Five or six use three columns.
+          // Every row is centred on its own count, even or odd, so five rooms
+          // are three then two under the gaps.
+          struct Chip { lv_obj_t *disc; lv_obj_t *icon; lv_obj_t *temp; };
+          Chip chips[6] = {
+            {id(dial_chip_1), id(dial_chip_1_icon), id(dial_chip_1_temp)},
+            {id(dial_chip_2), id(dial_chip_2_icon), id(dial_chip_2_temp)},
+            {id(dial_chip_3), id(dial_chip_3_icon), id(dial_chip_3_temp)},
+            {id(dial_chip_4), id(dial_chip_4_icon), id(dial_chip_4_temp)},
+            {id(dial_chip_5), id(dial_chip_5_icon), id(dial_chip_5_temp)},
+            {id(dial_chip_6), id(dial_chip_6_icon), id(dial_chip_6_temp)},
+          };
+          bool heating = id(hvac_mode).state != "off" && !id(hvac_mode).state.empty();
+          int n = heating ? thermostat_rooms.count : 0;
+          if (n > 6) n = 6;
+          int cols = n <= 3 ? n : (n == 4 ? 2 : 3);
+          if (cols < 1) cols = 1;
+          int rows = n == 0 ? 0 : (n + cols - 1) / cols;
+          const float row_h = 70.f;
+          const float row_gap = 4.f;
+          float grid_h = rows * row_h + (rows > 0 ? (rows - 1) * row_gap : 0.f);
+          float top = 150.f - grid_h / 2.f;
+          for (int i = 0; i < 6; i++) {
+            if (i >= n) {
+              lv_obj_add_flag(chips[i].disc, LV_OBJ_FLAG_HIDDEN);
+              lv_obj_add_flag(chips[i].temp, LV_OBJ_FLAG_HIDDEN);
+              continue;
+            }
+            lv_obj_clear_flag(chips[i].disc, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_clear_flag(chips[i].temp, LV_OBJ_FLAG_HIDDEN);
+            int col = i % cols;
+            int row = i / cols;
+            int remain = n - row * cols;
+            int in_row = remain < cols ? remain : cols;
+            int x = (int) lroundf((col - (in_row - 1) / 2.f) * 72.f);
+            int y_icon = (int) lroundf(top + row * (row_h + row_gap) + 22.f);
+            int y_temp = y_icon + 36;
+            lv_obj_align(chips[i].disc, LV_ALIGN_CENTER, x, y_icon);
+            lv_obj_align(chips[i].temp, LV_ALIGN_CENTER, x, y_temp);
+            const std::string &a = thermostat_rooms.room[i].action;
+            uint32_t bg = 0xFFFFFF;
+            uint32_t fg = 0xFFFFFF;
+            ThermostatRooms::chip_colors(a, bg, fg);
+            lv_obj_set_style_bg_color(chips[i].disc, lv_color_hex(bg), LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(chips[i].disc, (lv_opa_t) 0x33, LV_PART_MAIN);
+            lv_label_set_text(chips[i].icon, thermostat_rooms.button_label(i));
+            lv_obj_set_style_text_color(chips[i].icon, lv_color_hex(fg), LV_PART_MAIN);
+            char buf[8];
+            float tp = thermostat_rooms.room[i].temp;
+            if (std::isnan(tp)) snprintf(buf, sizeof(buf), "--");
+            else snprintf(buf, sizeof(buf), "%.0f°", roundf(tp));
+            lv_label_set_text(chips[i].temp, buf);
+          }
+      - lvgl.label.update:
+          id: room_1_button_label
+          text: !lambda 'return std::string(thermostat_rooms.button_label(0));'
+      - lvgl.widget.update:
+          id: room_1_button_label
+          text_color: !lambda |-
+            if (thermostat_rooms.count < 1) return lv_color_white();
+            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[0].action));
+      - lvgl.label.update:
+          id: menu_room_1_label
+          text: !lambda 'return std::string(thermostat_rooms.button_label(0));'
+      - lvgl.widget.update:
+          id: menu_room_1_label
+          text_color: !lambda |-
+            if (thermostat_rooms.count < 1) return lv_color_white();
+            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[0].action));
+      - lvgl.label.update:
+          id: room_2_button_label
+          text: !lambda 'return std::string(thermostat_rooms.button_label(1));'
+      - lvgl.widget.update:
+          id: room_2_button_label
+          text_color: !lambda |-
+            if (thermostat_rooms.count < 2) return lv_color_white();
+            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[1].action));
+      - lvgl.label.update:
+          id: menu_room_2_label
+          text: !lambda 'return std::string(thermostat_rooms.button_label(1));'
+      - lvgl.widget.update:
+          id: menu_room_2_label
+          text_color: !lambda |-
+            if (thermostat_rooms.count < 2) return lv_color_white();
+            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[1].action));
+      - lvgl.label.update:
+          id: room_3_button_label
+          text: !lambda 'return std::string(thermostat_rooms.button_label(2));'
+      - lvgl.widget.update:
+          id: room_3_button_label
+          text_color: !lambda |-
+            if (thermostat_rooms.count < 3) return lv_color_white();
+            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[2].action));
+      - lvgl.label.update:
+          id: menu_room_3_label
+          text: !lambda 'return std::string(thermostat_rooms.button_label(2));'
+      - lvgl.widget.update:
+          id: menu_room_3_label
+          text_color: !lambda |-
+            if (thermostat_rooms.count < 3) return lv_color_white();
+            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[2].action));
+      - lvgl.label.update:
+          id: room_4_button_label
+          text: !lambda 'return std::string(thermostat_rooms.button_label(3));'
+      - lvgl.widget.update:
+          id: room_4_button_label
+          text_color: !lambda |-
+            if (thermostat_rooms.count < 4) return lv_color_white();
+            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[3].action));
+      - lvgl.label.update:
+          id: menu_room_4_label
+          text: !lambda 'return std::string(thermostat_rooms.button_label(3));'
+      - lvgl.widget.update:
+          id: menu_room_4_label
+          text_color: !lambda |-
+            if (thermostat_rooms.count < 4) return lv_color_white();
+            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[3].action));
+      - lvgl.label.update:
+          id: room_5_button_label
+          text: !lambda 'return std::string(thermostat_rooms.button_label(4));'
+      - lvgl.widget.update:
+          id: room_5_button_label
+          text_color: !lambda |-
+            if (thermostat_rooms.count < 5) return lv_color_white();
+            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[4].action));
+      - lvgl.label.update:
+          id: menu_room_5_label
+          text: !lambda 'return std::string(thermostat_rooms.button_label(4));'
+      - lvgl.widget.update:
+          id: menu_room_5_label
+          text_color: !lambda |-
+            if (thermostat_rooms.count < 5) return lv_color_white();
+            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[4].action));
+      - lvgl.label.update:
+          id: room_6_button_label
+          text: !lambda 'return std::string(thermostat_rooms.button_label(5));'
+      - lvgl.widget.update:
+          id: room_6_button_label
+          text_color: !lambda |-
+            if (thermostat_rooms.count < 6) return lv_color_white();
+            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[5].action));
+      - lvgl.label.update:
+          id: menu_room_6_label
+          text: !lambda 'return std::string(thermostat_rooms.button_label(5));'
+      - lvgl.widget.update:
+          id: menu_room_6_label
+          text_color: !lambda |-
+            if (thermostat_rooms.count < 6) return lv_color_white();
+            return lv_color_hex(ThermostatRooms::color_for(thermostat_rooms.room[5].action));
+      - script.execute: refresh_rooms_focus
       - script.execute: refresh_menu_centre
       - script.execute: refresh_room_page
       - if:
@@ -2615,6 +3037,33 @@ script:
             int s = id(sel_room);
             if (s < 1 || s > thermostat_rooms.count) return "";
             return ThermostatRoom::action_word(thermostat_rooms.room[s - 1].action);
+      - lambda: |-
+          int s = id(sel_room);
+          float target = 21.f;
+          float now = 21.f;
+          Color band = id(nest_idle);
+          Color track = id(track_idle);
+          if (s >= 1 && s <= thermostat_rooms.count) {
+            const ThermostatRoom &r = thermostat_rooms.room[s - 1];
+            if (!std::isnan(r.temp)) now = r.temp;
+            float t = id(room_set_pending) ? id(room_set_target) : r.target;
+            if (!std::isnan(t)) target = t;
+            if (std::isnan(r.temp)) now = target;
+            if (r.action == "heating") { band = id(nest_heat); track = id(track_heat); }
+            else if (r.action == "cooling") { band = id(nest_cool); track = id(track_cool); }
+          }
+          auto ang = [](float v) { return (int) lroundf(dial_span_deg(v)); };
+          float lo = std::min(now, target);
+          float hi = std::max(now, target);
+          bool gap = fabsf(hi - lo) >= 0.05f;
+          lv_obj_set_style_arc_color(id(room_track), track, LV_PART_MAIN);
+          lv_arc_set_bg_angles(id(room_band), ang(lo), gap ? ang(hi) : ang(lo));
+          lv_arc_set_value(id(room_band), 100);
+          lv_obj_set_style_arc_color(id(room_band), band, LV_PART_INDICATOR);
+          lv_obj_set_style_arc_opa(id(room_band), gap ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_INDICATOR);
+          int kx = 0, ky = 0;
+          dial_knob_xy(target, kx, ky);
+          lv_obj_align(id(room_knob), LV_ALIGN_CENTER, (lv_coord_t) kx, (lv_coord_t) ky);
 
   - id: refresh_room_menus
     then:
@@ -2636,36 +3085,7 @@ script:
             int s = id(sel_room);
             if (s < 1 || s > thermostat_rooms.count) return std::string("");
             return thermostat_rooms.room[s - 1].name;
-      - lvgl.label.update:
-          id: room_hub_focus_label
-          text: !lambda |-
-            int f = id(room_hub_focus);
-            if (f == 1) return std::string("Temperature");
-            if (f == 2) return std::string("Mode");
-            if (f == 3) return std::string("Schedule");
-            return std::string("Back");
-      - lvgl.label.update:
-          id: room_hub_detail_label
-          text: !lambda |-
-            int s = id(sel_room);
-            int f = id(room_hub_focus);
-            if (s < 1 || s > thermostat_rooms.count) return std::string("");
-            const ThermostatRoom &r = thermostat_rooms.room[s - 1];
-            if (f == 0) return std::string("Main menu");
-            if (f == 1) {
-              static char buf[24];
-              float t = id(room_set_pending) ? id(room_set_target) : r.target;
-              if (std::isnan(t)) return std::string("Set --");
-              snprintf(buf, sizeof(buf), "Set %.1f°", t);
-              return std::string(buf);
-            }
-            if (f == 2) return std::string(r.mode_effect());
-            if (f == 3 && r.schedules_omitted > 0) {
-              static char buf[32];
-              snprintf(buf, sizeof(buf), "%d more not listed", r.schedules_omitted);
-              return std::string(buf);
-            }
-            return r.control_line();
+      - script.execute: refresh_room_hub_focus
       - lvgl.label.update:
           id: room_hub_mode_icon
           text: !lambda |-
@@ -2694,62 +3114,33 @@ script:
           id: room_mode_off_button
           text_color: !lambda |-
             int s = id(sel_room);
-            bool on = s >= 1 && s <= thermostat_rooms.count && thermostat_rooms.room[s - 1].mode == "off";
-            return on ? lv_color_white() : lv_color_hex(0x455A64);
+            if (s < 1 || s > thermostat_rooms.count) return lv_color_hex(0x455A64);
+            return lv_color_hex(thermostat_rooms.room[s - 1].mode_button_color("off"));
       - lvgl.widget.update:
           id: room_mode_heat_button
           text_color: !lambda |-
             int s = id(sel_room);
-            bool on = s >= 1 && s <= thermostat_rooms.count && thermostat_rooms.room[s - 1].mode == "heat";
-            return on ? lv_color_hex(0xFF5722) : lv_color_hex(0x455A64);
+            if (s < 1 || s > thermostat_rooms.count) return lv_color_hex(0x455A64);
+            return lv_color_hex(thermostat_rooms.room[s - 1].mode_button_color("heat"));
       - lvgl.widget.update:
           id: room_mode_cool_button
           text_color: !lambda |-
             int s = id(sel_room);
-            bool on = s >= 1 && s <= thermostat_rooms.count && thermostat_rooms.room[s - 1].mode == "cool";
-            return on ? lv_color_hex(0x2196F3) : lv_color_hex(0x455A64);
+            if (s < 1 || s > thermostat_rooms.count) return lv_color_hex(0x455A64);
+            return lv_color_hex(thermostat_rooms.room[s - 1].mode_button_color("cool"));
       - lvgl.widget.update:
           id: room_mode_heat_cool_button
           text_color: !lambda |-
             int s = id(sel_room);
-            bool on = s >= 1 && s <= thermostat_rooms.count && thermostat_rooms.room[s - 1].mode == "heat_cool";
-            return on ? lv_color_hex(0xFFC107) : lv_color_hex(0x455A64);
+            if (s < 1 || s > thermostat_rooms.count) return lv_color_hex(0x455A64);
+            return lv_color_hex(thermostat_rooms.room[s - 1].mode_button_color("heat_cool"));
       - lvgl.widget.update:
           id: room_sched_manual_icon
           text_color: !lambda |-
             int s = id(sel_room);
             if (s < 1 || s > thermostat_rooms.count) return lv_color_hex(0xFFC107);
             return lv_color_hex(thermostat_rooms.room[s - 1].schedule.empty() ? 0xFFC107 : 0x90A4AE);
-      - lvgl.label.update:
-          id: room_sched_focus_label
-          text: !lambda |-
-            int s = id(sel_room);
-            int f = id(room_sched_focus);
-            if (f <= 0) return std::string("Back");
-            if (f == 1) return std::string("Clear schedule");
-            if (s < 1 || s > thermostat_rooms.count) return std::string("");
-            int i = f - 2;
-            const ThermostatRoom &r = thermostat_rooms.room[s - 1];
-            if (i < 0 || i >= r.schedule_count) return std::string("");
-            return r.schedules[i].name;
-      - lvgl.label.update:
-          id: room_sched_detail_label
-          text: !lambda |-
-            int s = id(sel_room);
-            int f = id(room_sched_focus);
-            if (f <= 0) return std::string("Room menu");
-            if (s < 1 || s > thermostat_rooms.count) return std::string("");
-            const ThermostatRoom &r = thermostat_rooms.room[s - 1];
-            if (f == 1) {
-              if (r.schedule_count == 0 && r.schedule.empty())
-                return std::string("Already manual");
-              return std::string("Removes the schedule");
-            }
-            int i = f - 2;
-            if (i < 0 || i >= r.schedule_count) return std::string("");
-            if (r.schedules[i].active && !r.schedule.empty()) return std::string("In effect");
-            if (r.schedules[i].active && r.hold) return std::string("Held");
-            return std::string("Select");
+      - script.execute: refresh_room_sched_focus
       - lvgl.label.update:
           id: room_sched_1_label
           text: !lambda |-
@@ -2914,10 +3305,12 @@ script:
                     return thermostat_rooms.room[s - 1].id;
                   schedule_id: !lambda |-
                     int f = id(room_sched_focus);
-                    if (f < 2) return std::string("");
                     int s = id(sel_room);
                     int i = f - 2;
-                    return thermostat_rooms.room[s - 1].schedules[i].id;
+                    if (f < 2 || s < 1 || s > thermostat_rooms.count) return std::string("");
+                    const ThermostatRoom &r = thermostat_rooms.room[s - 1];
+                    if (i < 0 || i >= r.schedule_count) return std::string("");
+                    return r.schedules[i].id;
       - script.execute: goto_room_hub_page
 
   # Each detent changes a local target and redraws at once. One request goes to
@@ -3007,21 +3400,6 @@ script:
       - lambda: |-
           float t = id(set_temp_pending) ? id(set_temp_target) : id(set_temperature).state;
           if (!std::isnan(t)) id(shown_set_temp) = t;
-      - lvgl.indicator.update:
-          id: set_temp_needle
-          value: !lambda 'return (int) lroundf(id(shown_set_temp) * 10);'
-      - lvgl.indicator.update:
-          id: diff_temp_arc
-          start_value: !lambda |-
-            float t = id(shown_set_temp);
-            float c = id(current_temperature).state;
-            if (std::isnan(c)) c = t;
-            return (int) lroundf(std::min(t, c) * 10);
-          end_value: !lambda |-
-            float t = id(shown_set_temp);
-            float c = id(current_temperature).state;
-            if (std::isnan(c)) c = t;
-            return (int) lroundf(std::max(t, c) * 10);
       - lvgl.roller.update:
           id: set_temp_roller
           selected_index: !lambda |-
@@ -3029,6 +3407,30 @@ script:
             if (i < 0) i = 0;
             if (i > 28) i = 28;
             return i;
+      - lvgl.arc.update:
+          id: nest_band
+          value: 100
+          start_angle: !lambda |-
+            float t = id(shown_set_temp);
+            float c = id(current_temperature).state;
+            if (std::isnan(c)) c = t;
+            return dial_span_deg(std::min(t, c));
+          end_angle: !lambda |-
+            float t = id(shown_set_temp);
+            float c = id(current_temperature).state;
+            if (std::isnan(c)) c = t;
+            float lo = std::min(t, c);
+            float hi = std::max(t, c);
+            if (fabsf(hi - lo) < 0.05f) hi = lo;
+            return dial_span_deg(hi);
+      - lambda: |-
+          float t = id(shown_set_temp);
+          int kx = 0, ky = 0;
+          dial_knob_xy(t, kx, ky);
+          lv_obj_align(id(nest_knob), LV_ALIGN_CENTER, (lv_coord_t) kx, (lv_coord_t) ky);
+          float c = id(current_temperature).state;
+          if (std::isnan(c)) c = t;
+          lv_obj_set_style_arc_opa(id(nest_band), fabsf(t - c) < 0.05f ? LV_OPA_TRANSP : LV_OPA_COVER, LV_PART_INDICATOR);
 
   # Rotation while the heating is off switches it on. The 2 s delay stops one
   # turn sending a request per detent.
@@ -3102,6 +3504,7 @@ script:
           id: menu_extra_label
           text_color: !lambda |-
             int f = id(menu_focus);
+            if (f == 0) return lv_color_hex(0xECEFF1);
             if (f >= 2) {
               int i = f - 2;
               if (i >= 0 && i < thermostat_rooms.count)
@@ -3127,10 +3530,12 @@ script:
       - script.execute: hide_widgets
       - lvgl.label.update:
           id: mode_label
-          text: "OFF"
+          text: "Off"
+          text_color: graylight
       - lvgl.widget.update:
-          id: mode_bg
-          bg_color: mode_off
+          id: nest_band
+          indicator:
+            arc_color: graylight
       - lvgl.label.update:
           id: menu_mode_button_label
           text: "\U000F0425"
@@ -3154,10 +3559,15 @@ script:
       - script.execute: show_widgets
       - lvgl.label.update:
           id: mode_label
-          text: "HEAT ONLY"
+          text: "Heat only"
+          text_color: nest_heat
       - lvgl.widget.update:
-          id: mode_bg
-          bg_color: mode_heat
+          id: nest_band
+          indicator:
+            arc_color: nest_heat
+      - lvgl.widget.update:
+          id: nest_track
+          arc_color: track_heat
       - lvgl.label.update:
           id: menu_mode_button_label
           text: "\U000F0238"
@@ -3181,10 +3591,15 @@ script:
       - script.execute: show_widgets
       - lvgl.label.update:
           id: mode_label
-          text: "COOL ONLY"
+          text: "Cool only"
+          text_color: nest_cool
       - lvgl.widget.update:
-          id: mode_bg
-          bg_color: mode_cool
+          id: nest_band
+          indicator:
+            arc_color: nest_cool
+      - lvgl.widget.update:
+          id: nest_track
+          arc_color: track_cool
       - lvgl.label.update:
           id: menu_mode_button_label
           text: "\U000F0717"
@@ -3208,10 +3623,15 @@ script:
       - script.execute: show_widgets
       - lvgl.label.update:
           id: mode_label
-          text: "HEAT OR COOL"
+          text: "Heat or cool"
+          text_color: nest_both
       - lvgl.widget.update:
-          id: mode_bg
-          bg_color: mode_heat_cool
+          id: nest_band
+          indicator:
+            arc_color: nest_both
+      - lvgl.widget.update:
+          id: nest_track
+          arc_color: track_both
       - lvgl.label.update:
           id: menu_mode_button_label
           text: "\U000F1A79"
@@ -3272,42 +3692,43 @@ script:
   - id: show_widgets
     then:
       - lvgl.widget.show:
-        - current_temp_arc
+        - nest_track
+        - nest_band
+        - nest_knob
         - set_temp_roller
         - celsius_label
         - current_temp_label
-        - main_rooms_label
-        - meter_ticks
         - mode_label
+      - script.execute: refresh_rooms_ui
       - lvgl.widget.hide:
         - weather_icon_label
         - weather_temp_label
         - weather_forecast_label
         - weather_feels_like_label
-      - lvgl.indicator.update:
-          id: set_temp_needle
-          opa: COVER
-      - lvgl.indicator.update:
-          id: diff_temp_arc
-          opa: COVER
   - id: hide_widgets
     then:
       - lvgl.widget.hide:
-        - current_temp_arc
+        - nest_track
+        - nest_band
+        - nest_knob
         - set_temp_roller
         - celsius_label
         - current_temp_label
-        - main_rooms_label
-        - meter_ticks
         - mode_label
+        - dial_chip_1
+        - dial_chip_1_temp
+        - dial_chip_2
+        - dial_chip_2_temp
+        - dial_chip_3
+        - dial_chip_3_temp
+        - dial_chip_4
+        - dial_chip_4_temp
+        - dial_chip_5
+        - dial_chip_5_temp
+        - dial_chip_6
+        - dial_chip_6_temp
       - lvgl.widget.show:
         - weather_icon_label
         - weather_temp_label
         - weather_forecast_label
         - weather_feels_like_label
-      - lvgl.indicator.update:
-          id: set_temp_needle
-          opa: TRANSP
-      - lvgl.indicator.update:
-          id: diff_temp_arc
-          opa: TRANSP

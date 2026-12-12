@@ -12,7 +12,7 @@
 #include <cstdlib>
 #include <string>
 
-#include "thermostat_rooms.h"
+#include "thermostat_num.h"
 
 struct ThermostatWeather {
   bool valid{false};
@@ -54,15 +54,15 @@ struct ThermostatWeather {
       start = bar + 1;
     }
     condition = f[0];
-    temp = ThermostatRooms::to_float(f[1]);
-    feels = ThermostatRooms::to_float(f[2]);
-    humidity = ThermostatRooms::to_float(f[3]);
-    wind = ThermostatRooms::to_float(f[4]);
+    temp = thermostat_to_float(f[1]);
+    feels = thermostat_to_float(f[2]);
+    humidity = thermostat_to_float(f[3]);
+    wind = thermostat_to_float(f[4]);
     wind_unit = f[5];
-    high = ThermostatRooms::to_float(f[6]);
-    low = ThermostatRooms::to_float(f[7]);
-    rain = ThermostatRooms::to_float(f[8]);
-    precip = ThermostatRooms::to_float(f[9]);
+    high = thermostat_to_float(f[6]);
+    low = thermostat_to_float(f[7]);
+    rain = thermostat_to_float(f[8]);
+    precip = thermostat_to_float(f[9]);
     valid = !condition.empty() || !std::isnan(temp);
     return true;
   }
@@ -76,8 +76,8 @@ struct ThermostatWeather {
     return false;
   }
 
-  // Material Design Icons glyph for a Home Assistant weather state. All glyphs are
-  // in the roboto_reg, roboto_med and roboto_huge fonts.
+  // Material Design Icons glyph for a Home Assistant weather state.
+  // The glyphs are in roboto_reg (forecast lines) and roboto_med (the dial icon).
   static const char *icon_for(const std::string &c) {
     if (c == "clear-night") return "\U000F0594";
     if (c == "cloudy") return "\U000F0590";
@@ -131,11 +131,11 @@ struct ThermostatWeather {
     std::string out;
     char buf[24];
     if (!std::isnan(high)) {
-      snprintf(buf, sizeof(buf), "\U000F0E03%.0f°", roundf(high));
+      snprintf(buf, sizeof(buf), "\U000F0737%.0f°", roundf(high));
       out += buf;
     }
     if (!std::isnan(low)) {
-      snprintf(buf, sizeof(buf), "%s\U000F0E02%.0f°", out.empty() ? "" : " ", roundf(low));
+      snprintf(buf, sizeof(buf), "%s\U000F072E%.0f°", out.empty() ? "" : " ", roundf(low));
       out += buf;
     }
     if (!std::isnan(rain)) {

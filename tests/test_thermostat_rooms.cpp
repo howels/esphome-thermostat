@@ -10,8 +10,8 @@ int main() {
   assert(rooms.parse(
       "v1;bed|Bedroom|19.4|19.0|idle|bed|Heating|heat||*a~Heating,b~Away", 1));
   assert(rooms.room[0].control_line() == "Schedule · Heating");
-  assert(rooms.room[0].schedule_button_label(0) == "1");
-  assert(rooms.room[0].schedule_button_label(1) == "2");
+  assert(std::string(rooms.room[0].schedule_button_label(0)) == "1");
+  assert(std::string(rooms.room[0].schedule_button_label(1)) == "2");
   assert(std::string(rooms.room[0].mode_effect()) == "Until next schedule");
   assert(rooms.room[0].mode_icon()[0] != '\0');
 
@@ -26,14 +26,14 @@ int main() {
 
   assert(rooms.parse("v1;bed|Study|20|21|idle|||off||", 3));
   assert(std::string(rooms.room[0].mode_effect()) == "Sets house mode");
-  assert(rooms.button_label(0) == "S");
+  assert(std::string(rooms.button_label(0)) == "S");
   assert(std::string(rooms.room[0].mode_icon()) != std::string("\U000F0238") ||
          rooms.room[0].mode == "heat");
 
   assert(rooms.parse("v1;x|Étage|20|21|idle||||", 4));
-  assert(rooms.button_label(0) == "?");
+  assert(std::string(rooms.button_label(0)) == "?");
   assert(rooms.parse("v1;x|kitchen|20|21|idle||||", 5));
-  assert(rooms.button_label(0) == "K");
+  assert(std::string(rooms.button_label(0)) == "K");
 
   assert(rooms.parse("v1;bed|Bedroom|19|20|idle|bed|Weekday", 6));
   assert(rooms.room[0].schedule == "Weekday");
